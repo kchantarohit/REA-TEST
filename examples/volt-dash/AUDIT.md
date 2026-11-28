@@ -91,3 +91,52 @@ Evidence: `out/screens-v3/*.png` (46 captures at 390x844, 360x780 and 412x915, z
 ### Remaining (honest)
 - The finish review was a degraded in-thread pass, not the shipped reviewer agent. The disposition was `fix` (minor): faces are readable but low-poly and small in the run camera; the outfit swatches are conic-gradient discs rather than drawn garments.
 - The screenshots come from desktop Chromium with SwiftShader. No real Android WebView or device was tested, so frame rate on mid-range phones is untested.
+
+---
+
+## v4 (graphics overhaul): critique of the shipped build
+
+⚠️ DEGRADED: single-context (delegated read-only run). This subagent cannot spawn the isolated reviewers, so Assessment A ran in this thread from `reference/critique-rubric.md`. Assessment B was `impeccable detect --json src/index.html src/ui.js`, run locally with nothing uploaded. No critique snapshot was persisted. Questions skipped: delegated run.
+
+**Evidence:** `out/screens-v4/*.png` (390x844, plus 360x780 and 412x915; Chromium with SwiftShader, touch, DPR 1), the detector output, the self-check, and `scripts/screens.mjs` (zero console or page errors). No Android device or WebView was tested.
+
+### Design specificity
+v4 is unmistakably Volt Dash. The dusk-plum street, cyan/pink lane neon, cream dispatch-board labels, the six named couriers and Clank the sweeper all carry over. The 3D layer now speaks the same hand-made language as the UI: ink lines and stepped cel tones echo the sticker borders and stamps. The street is lived in: shopfronts with our own invented names, awnings, vending machines, cargo bikes, steam vents, rooftop tanks. No cartoon kid in a cap, graffiti, trains or rail yards, inspector and dog, hoverboards, or big-head proportions (heads are about 1/7 of body height).
+
+### Heuristics (0-4)
+| # | Heuristic | v3 | v4 | Note |
+|---|---|---|---|---|
+| 1 | Visibility of system status | 3 | 4 | Boot splash while the models decode. When Clank closes in, the camera now keeps the runner above his roof (asserted in the screen run), and he fades if he still overlaps |
+| 2 | Match with the real world | 4 | 4 | The courier vocabulary is unchanged. The street reads as a real block at dusk |
+| 3 | User control | 3 | 3 | The Back chain is intact and extended (Credits > Settings > closed) |
+| 4 | Consistency | 3 | 4 | One toon and ink style across couriers, Clank, obstacles, pickups and props. Sparks are 3D bolts that match the HUD icon |
+| 5 | Error prevention | 3 | 3 | Unchanged rules. Obstacles now carry contact shadows and ink outlines, so their depth reads better |
+| 6 | Recognition over recall | 3 | 4 | The crew strip shows every courier's face (unhired ones are desaturated with a lock badge) instead of anonymous dots |
+| 7 | Flexibility | 2 | 3 | Low / Medium / High graphics, auto-detected, with a one-line explanation for each |
+| 8 | Aesthetic and minimalist | 3 | 4 | The run view gained detail, but the HUD is untouched and bloom is restricted to neon and pickups |
+| 9 | Error recovery | 3 | 3 | Unchanged: the cause and the fix are named on the results card |
+| 10 | Help | 3 | 3 | Tutorial unchanged |
+
+**Cognitive load:** low (1 checklist miss). The Settings sheet now holds 6 rows, at the edge of chunking, but each row is a single control.
+
+### Strengths
+1. Six real, readable people. Each has a distinct silhouette from the hair, hat, bag and coat cut, and they recolour per outfit for free through the palette texture.
+2. The street finally sells the "night shift" premise: lit windows, shop signs and lamps glow, and the facades stay in dusk tones.
+3. Every movement has authored juice: take-off stretch, landing squash, camera dip, FOV kick in Hyper Dash, lane-change roll, and spring-driven hair, bags and scarves.
+
+### Priority issues (all fixed in this build)
+1. **[P1] Clank hid the runner** (v3). The camera now climbs and backs off as he closes in, his stack and steam are lower, and he fades to 38% if his roof would still cover the runner's feet on screen.
+2. **[P1] Facades read as daytime pastel** in the first v4 pass. Fixed by retinting to dusk plum, indigo, teal-grey and brick, so the windows carry the light.
+3. **[P2] Bloom washed out Storm Foundry and bled the lane lines.** Lowered to strength 0.42 with an HDR boost of 1.9, and only boosted glows cross the threshold.
+4. **[P2] Pickup bursts and dust rushed into the lens as big blobs.** Bursts now stay with the runner, and points fade out near the camera and are capped at 56 px.
+5. **[P2] Detector (v4 additions):** an infinite boot-bar loop and decorative stripe hatching on locked portraits. Replaced by a single fill animation and a drawn lock badge. The one remaining detector finding is the red danger vignette, an intentional, functional warning (unchanged from v3).
+
+### Persona red flags
+- *One-handed commuter on a mid-range phone:* Medium is the target tier. It runs without post-processing, with outlines and a 1.5x pixel-ratio cap. Device frame rate is unverified.
+- *Low-end phone owner:* the auto-detect picks Low (no outlines, glow or most particles), and the cel-shaded scene still reads.
+- *Returning v3 player:* their save migrates (crew, outfits, currencies, jobs). Their old default "high" is re-detected rather than forcing the heavier new High. An explicit "low" is kept.
+
+### Remaining (honest)
+- Software rendering only. Frame times in the screen run (below) are relative, not device numbers. On a real mid-range GPU the draw-call count, not fill rate, is the likeliest limit.
+- Couriers are 4.7-5.2k triangles (Oskar, with glasses and beard, is the heaviest at 5.2k). Faces are small in the chase camera by design.
+- Animation is procedural pose blending. There are no keyframed clips in the .glb.
