@@ -6,6 +6,13 @@ import threeMit from './licenses/three-LICENSE.txt';
 /** @type {{name: string, what: string, by: string, license: string, url: string, text?: string}[]} */
 export const CREDITS = [
   {
+    name: 'Volt Dash',
+    what: 'Game creator',
+    by: 'KK',
+    license: 'Original game',
+    url: '',
+  },
+  {
     name: 'The crew, Clank, the scooter and the city',
     what: '3D models, rigs, animation, textures and shaders',
     by: 'Made for Volt Dash. The couriers are modelled, rigged and skinned from code in Blender (art/build_models.py); everything else is generated in the game.',
