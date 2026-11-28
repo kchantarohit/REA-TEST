@@ -8,16 +8,19 @@
 // v5 (voltdash.save.v5) adds the Route Pass, weekly challenges and scooter skins; a v4 save
 // migrates as-is (its graphics tier is a real choice). Feel settings live in their own key
 // (feel.js), so tuning the controls never touches progress.
+// v6 (voltdash.save.v6) adds ability training per courier, first-time tips and the delivery /
+// ability / combo stats; a v5 save migrates as-is (new power-ups start at level 1).
 import { normQuality } from './quality.js';
 import {
-  ACHIEVEMENTS, CHARACTERS, CHAR_MAP, ITEMS, MAX_CHAR_LEVEL, MAX_TIER, MAX_UPGRADE, OUTFIT_PRICE, PASS_TIERS, SKINS, STARTER, STAT_KEYS, UPGRADES,
+  ABILITIES, ABILITY_LEVELS, ACHIEVEMENTS, CHARACTERS, CHAR_MAP, ITEMS, MAX_CHAR_LEVEL, MAX_TIER, MAX_UPGRADE, OUTFIT_PRICE, PASS_TIERS, SKINS, STARTER, STAT_KEYS, UPGRADES,
 } from './catalog.js';
 
-export const SAVE_KEY = 'voltdash.save.v5';
+export const SAVE_KEY = 'voltdash.save.v6';
+export const V5_KEY = 'voltdash.save.v5';
 export const V4_KEY = 'voltdash.save.v4';
 export const V3_KEY = 'voltdash.save.v3';
 export const V2_KEY = 'voltdash.save.v2';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 const V1 = { best: 'voltdash.best', cells: 'voltdash.cells', muted: 'voltdash.muted' };
 
 /** @typedef {ReturnType<typeof defaults>} Save */
@@ -54,6 +57,10 @@ export function defaults() {
     weekly: { week: '', progress: [0, 0, 0, 0, 0], claimed: [false, false, false, false, false] },
     /** v5 scooter skins: owned indices and the one on the deck. */
     skins: { own: [0], sel: 0 },
+    /** v6: ability training per courier (duration and charge-rate levels 1..5). */
+    abil: Object.fromEntries(Object.keys(ABILITIES).map((id) => [id, { dur: 1, rate: 1 }])),
+    /** v6: one-time tips already shown. */
+    tips: { ability: false },
   };
 }
 
@@ -147,6 +154,12 @@ export function sanitize(raw) {
   if (!own.includes(0)) own.unshift(0);
   own.sort((a, b) => a - b);
   s.skins = { own, sel: own.includes(sk.sel) ? sk.sel : 0 };
+  const ab = obj(r.abil);
+  for (const id in s.abil) {
+    const a = obj(ab[id]);
+    s.abil[id] = { dur: int(a.dur, 1, ABILITY_LEVELS, 1), rate: int(a.rate, 1, ABILITY_LEVELS, 1) };
+  }
+  s.tips = { ability: bool(obj(r.tips).ability, false) };
   return s;
 }
 
@@ -180,7 +193,7 @@ export function migrateLegacy(save) {
 
 /**
  * @param {Pick<Storage, 'getItem'|'setItem'>|null} storage
- * @returns {{data: Save, migrated: ''|'v1'|'v2'|'v3'|'v4', persist: () => boolean, reset: () => void}}
+ * @returns {{data: Save, migrated: ''|'v1'|'v2'|'v3'|'v4'|'v5', persist: () => boolean, reset: () => void}}
  */
 export function openSave(storage) {
   const get = (k) => {
@@ -199,17 +212,24 @@ export function openSave(storage) {
   };
   /** @type {Save|null} */
   let data = null;
-  /** @type {''|'v1'|'v2'|'v3'|'v4'} */
+  /** @type {''|'v1'|'v2'|'v3'|'v4'|'v5'} */
   let migrated = '';
-  const raw5 = get(SAVE_KEY);
-  const raw4 = raw5 == null ? get(V4_KEY) : null;
-  const raw3 = raw5 == null && raw4 == null ? get(V3_KEY) : null;
-  const raw2 = raw5 == null && raw4 == null && raw3 == null ? get(V2_KEY) : null;
+  const raw6 = get(SAVE_KEY);
+  const raw5 = raw6 == null ? get(V5_KEY) : null;
+  const raw4 = raw6 == null && raw5 == null ? get(V4_KEY) : null;
+  const raw3 = raw6 == null && raw5 == null && raw4 == null ? get(V3_KEY) : null;
+  const raw2 = raw6 == null && raw5 == null && raw4 == null && raw3 == null ? get(V2_KEY) : null;
+  const v5 = raw5 != null ? parse(raw5) : null;
   const v4 = raw4 != null ? parse(raw4) : null;
   const v3 = raw3 != null ? parse(raw3) : null;
   const v2 = raw2 != null ? parse(raw2) : null;
-  if (raw5 != null) data = parse(raw5) || defaults();
-  else if (v4) {
+  if (raw6 != null) data = parse(raw6) || defaults();
+  else if (v5) {
+    data = v5; // v5 -> v6 adds fields only: everything carries
+    migrated = 'v5';
+  } else if (raw5 != null) {
+    data = defaults(); // a corrupt v5 save: start fresh, leave the older saves untouched
+  } else if (v4) {
     data = v4; // v4 tiers are the same three: keep the player's choice
     migrated = 'v4';
   } else if (raw4 != null) {

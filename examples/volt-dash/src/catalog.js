@@ -15,8 +15,14 @@ export const UPGRADES = {
   shield: { name: 'Shield', desc: 'Bubble that eats one crash.', color: '#4dc3ff', dur: [8, 10, 12, 14, 17, 20] },
   x2: { name: '2x Score', desc: 'Every point counts twice.', color: '#ffb02e', dur: [8, 10, 12, 14, 17, 20] },
   hyper: { name: 'Hyper Dash', desc: 'Unstoppable sprint that hoovers up Sparks.', color: '#b36bff', dur: [3, 3.6, 4.2, 4.8, 5.4, 6] },
+  // v6 power-ups
+  zip: { name: 'Zipline Hook', desc: 'Clip onto the overhead cable and zip above traffic.', color: '#3ee6f0', dur: [5, 5.5, 6, 6.5, 7, 8] },
+  kite: { name: 'Glide Kite', desc: 'Your next jump becomes a long, steerable glide.', color: '#7dffcf', dur: [6, 6.5, 7, 7.5, 8, 9] },
+  stomp: { name: 'Stomp Boots', desc: 'Swipe down to send a shockwave up your lane.', color: '#ff8a2b', dur: [10, 11, 12, 13.5, 15, 17] },
+  drone: { name: 'Buddy Drone', desc: 'Grabs Sparks in the other lanes and blocks one hit.', color: '#c8ff4a', dur: [15, 17, 19, 21, 23, 26] },
 };
-export const UPGRADE_COST = [300, 650, 1250, 2000, 2800]; // index = current level - 1 (v4: 250..5000; tuned with scripts/sim.mjs)
+// v6: the top two steps cost more (v5: 2,000 / 2,800), so good players stop maxing out in days
+export const UPGRADE_COST = [300, 650, 1250, 2400, 3800]; // index = current level - 1 (tuned with scripts/sim.mjs)
 export const upgradeCost = (level) => (level >= MAX_UPGRADE ? null : UPGRADE_COST[level - 1]);
 
 /** Consumables bought in the shop and toggled in the pre-run loadout. */
@@ -28,6 +34,73 @@ export const ITEMS = {
   mystery: { name: 'Mystery Parcel', desc: 'Random Sparks, Gems or an item.', price: { cells: 900 }, loadout: false },
 };
 export const SCOOTER_TIME = 30;
+/** v6 road Mystery Parcel: usually a power-up, sometimes Gems, rarely a jackpot. `r` is 0..1. */
+export const PARCEL_POWERS = ['magnet', 'shield', 'x2', 'hyper', 'kite', 'stomp', 'drone', 'spring'];
+export const ROAD_PARCEL = [
+  { w: 72, prize: { power: true } },
+  { w: 16, prize: { gems: 1 } },
+  { w: 5, prize: { gems: 2 } },
+  { w: 3.5, prize: { cells: 500, jackpot: true } },
+  { w: 3.5, prize: { charge: true, jackpot: true } },
+];
+export function rollRoadParcel(r, r2 = 0) {
+  let x = r * ROAD_PARCEL.reduce((a, m) => a + m.w, 0);
+  for (const m of ROAD_PARCEL) {
+    if ((x -= m.w) < 0) return m.prize.power ? { power: PARCEL_POWERS[Math.floor(r2 * PARCEL_POWERS.length) % PARCEL_POWERS.length] } : m.prize;
+  }
+  return { power: PARCEL_POWERS[0] };
+}
+/**
+ * v6 power-up combos: two power-ups live at once give a named bonus. `kite` counts while the
+ * kite is held or gliding.
+ */
+export const POWER_COMBOS = [
+  { id: 'vortex', a: 'magnet', b: 'hyper', name: 'Vortex', sub: 'Sparks swirl in from twice as far' },
+  { id: 'shift', a: 'drone', b: 'x2', name: 'Double Shift', sub: 'Drone Sparks count twice' },
+  { id: 'sweep', a: 'kite', b: 'magnet', name: 'Sky Sweep', sub: 'Magnet reaches the whole road' },
+  { id: 'wreck', a: 'stomp', b: 'shield', name: 'Wrecking Crew', sub: 'Stomps clear all three lanes' },
+];
+/** Combos live for a set of active power-up kinds (anything with .has). */
+export const activeCombos = (on) => POWER_COMBOS.filter((c) => on.has(c.a) && on.has(c.b));
+
+// ---------- v6: courier abilities ----------
+/**
+ * One special ability per courier, charged by Sparks, near-misses, tricks and Shook Clank.
+ * dur: seconds at duration level 1..5 (Tomas: obstacles he bursts through, plus a 12 s cap).
+ */
+export const ABILITIES = {
+  rio: { name: 'Rush Hour', sub: 'Smash through barriers, gates and crates', color: '#3ee6f0', dur: [5, 5.5, 6, 6.6, 7.2], desc: 'A sprint that smashes through barriers, gates, lasers and crates. Pods still need dodging.' },
+  mina: { name: 'Shortcut', sub: 'Follow the glowing path', color: '#ffc46b', dur: [6, 6.6, 7.2, 7.9, 8.6], desc: 'A glowing path marks the safest lane ahead, and every Spark flies to you.' },
+  tomas: { name: 'Shoulder Barge', sub: 'Burst through the next 3 obstacles', color: '#ff9a3c', dur: [3, 3, 4, 4, 5], desc: 'Burst through the next obstacles of any kind (3, rising to 5).' },
+  esme: { name: 'Spark Storm', sub: 'Every obstacle turns to Sparks', color: '#ff4f7b', dur: [130, 145, 160, 175, 190], desc: 'Every obstacle in sight bursts into a shower of Sparks (reach grows with level).' },
+  noor: { name: 'Air Time', sub: 'Double jump and glide', color: '#b58cff', dur: [6, 6.6, 7.2, 7.9, 8.6], desc: 'Double jump in the air and float down slowly.' },
+  oskar: { name: 'Rubber Stamp', sub: 'Clank frozen. 2x score', color: '#7fe0b8', dur: [8, 8.8, 9.6, 10.5, 11.5], desc: 'Stamps Clank to a standstill (any attack is cancelled) and doubles your score.' },
+  juno: { name: 'Slipstream', sub: 'Time slows down', color: '#ff8a4c', dur: [4, 4.4, 4.8, 5.3, 5.8], desc: 'Time runs at half speed. The music drops with it.' },
+};
+export const ABILITY_LEVELS = 5;
+export const ABILITY_COST = [700, 1500, 2800, 4500]; // index = current level - 1, per track
+export const abilityCost = (level) => (level >= ABILITY_LEVELS ? null : ABILITY_COST[level - 1]);
+/** Meter points a full charge needs at charge-rate level 1..5. */
+export const ABILITY_NEED = [100, 91, 83, 76, 70];
+/** Meter points per event (about 25-35 s of decent play fills a level-1 meter; see BALANCE.md). */
+export const CHARGE = { spark: 0.3, trick: 2.2, near: 4, shook: 14, delivery: 30 };
+export const abilityDur = (id, level) => ABILITIES[id].dur[Math.max(1, Math.min(ABILITY_LEVELS, level)) - 1];
+// Rio's sprint is only a little faster: rows stay 0.5 s apart (0.6 s / 1.15), enough for two lane changes and a reaction.
+export const RUSH_MUL = 1.15;
+
+// ---------- v6: delivery jobs ----------
+export const DELIVERY = {
+  EVERY: [45, 70], // seconds of running between parcels
+  DIST: [300, 500], // metres from pickup to the drop-off door
+  SLACK: 6, // seconds on the clock beyond the trip at the current speed
+  CHARGE: 30, // ability meter points for a delivery
+  COMBO: 3, // tricks added to the chain
+  XP: 60,
+  sparks: (stage) => 120 + 30 * Math.min(stage, 10),
+  perfect: (stage) => 60 + 15 * Math.min(stage, 10), // extra for a clean trip (no stumbles)
+  /** Seconds on the clock for a trip of `dist` metres at `speed`. */
+  timer: (dist, speed) => dist / Math.max(1, speed) * 1.2 + 6,
+};
 export const HEADSTART_M = 400;
 /** Gem price of the n-th paid revive in one run (n = 0, 1, 2...). */
 export const reviveGems = (n) => Math.min(16, 2 ** n);
@@ -167,7 +240,7 @@ export function addXp(level, xp, gained) {
   return { level: l, xp: x, ups };
 }
 /** XP for a finished run. */
-export const runXp = (meters, cells) => Math.floor(meters / 10) + cells;
+export const runXp = (meters, cells, deliveries = 0) => Math.floor(meters / 10) + cells + 60 * deliveries;
 
 /** Score multiplier: mission tier is the base, account level adds +2% per level, booster +1. */
 export const scoreMultiplier = (tier, level, booster) => (Math.min(MAX_TIER, tier) + (booster ? 1 : 0)) * (1 + 0.02 * (level - 1));
@@ -268,7 +341,7 @@ export function wordOfDay(day) {
 
 // ---------- achievements ----------
 /** Lifetime stats the save tracks (all integers). */
-export const STAT_KEYS = ['runs', 'meters', 'bestMeters', 'sparks', 'gems', 'jumps', 'rolls', 'bestCombo', 'escapes', 'caught', 'scooters', 'words', 'stage', 'near', 'shook', 'pieces', 'rivals'];
+export const STAT_KEYS = ['runs', 'meters', 'bestMeters', 'sparks', 'gems', 'jumps', 'rolls', 'bestCombo', 'escapes', 'caught', 'scooters', 'words', 'stage', 'near', 'shook', 'pieces', 'rivals', 'deliveries', 'perfect', 'abilities', 'pcombos'];
 export const ACHIEVEMENTS = [
   { id: 'first', name: 'First Shift', desc: 'Finish a run', stat: 'runs', target: 1, gems: 1 },
   { id: 'regular', name: 'Night Owl', desc: 'Finish 25 runs', stat: 'runs', target: 25, gems: 3 },
@@ -285,6 +358,12 @@ export const ACHIEVEMENTS = [
   { id: 'words', name: 'Wordsmith', desc: 'Spell 3 daily words', stat: 'words', target: 3, gems: 5 },
   { id: 'skyway', name: 'Skyway Bound', desc: 'Reach the Cosmic Skyway', stat: 'stage', target: 5, gems: 5 },
   { id: 'crew', name: 'Full Crew', desc: 'Recruit six couriers', stat: 'crew', target: 6, gems: 10 },
+  // v6
+  { id: 'signed', name: 'Signed For', desc: 'Deliver your first parcel', stat: 'deliveries', target: 1, gems: 1 },
+  { id: 'express', name: 'Express Courier', desc: 'Deliver 25 parcels', stat: 'deliveries', target: 25, gems: 4 },
+  { id: 'scratch', name: 'Not a Scratch', desc: 'Make 10 perfect deliveries', stat: 'perfect', target: 10, gems: 4 },
+  { id: 'showtime', name: 'Showtime', desc: 'Use your courier ability 40 times', stat: 'abilities', target: 40, gems: 3 },
+  { id: 'couple', name: 'Power Couple', desc: 'Trigger 10 power-up combos', stat: 'pcombos', target: 10, gems: 3 },
 ];
 
 // ---------- v5: Route Pass ----------
@@ -293,7 +372,7 @@ export const PASS_TIERS = 30;
 /** XP to go from tier t-1 to tier t. */
 export const passXp = (t) => 500 + 40 * (t - 1);
 /** Route Pass XP for one run: rewards how you ran (near-misses, Clank escapes, set pieces), not just grinding Sparks. */
-export const passRunXp = (s) => 50 + Math.floor((s.meters || 0) / 40) + 6 * (s.near || 0) + 25 * (s.shook || 0) + 40 * (s.pieces || 0);
+export const passRunXp = (s) => 50 + Math.floor((s.meters || 0) / 40) + 6 * (s.near || 0) + 25 * (s.shook || 0) + 40 * (s.pieces || 0) + 30 * (s.deliveries || 0) + 4 * (s.abilities || 0);
 /**
  * Reward on reaching each tier (index 0 = tier 1). Kinds: cells, gems, item, skin (scooter
  * skin index), outfit [courier id, outfit index], char (a courier joins the crew).
@@ -342,6 +421,10 @@ export const WEEKLY_TYPES = {
   rivals: { text: (n) => `Beat Vex ${n} times`, lo: 2, hi: 4, per: 'total' },
   combo: { text: (n) => `Chain a ${n}-trick combo`, lo: 10, hi: 18, per: 'run' },
   stage: { text: (n) => `Reach stage ${n} in one run`, lo: 3, hi: 4, per: 'run' },
+  // v6
+  deliveries: { text: (n) => `Deliver ${n} parcels`, lo: 5, hi: 10, per: 'total' },
+  abilities: { text: (n) => `Use your courier ability ${n} times`, lo: 8, hi: 15, per: 'total' },
+  pcombos: { text: (n) => `Trigger ${n} power-up combos`, lo: 3, hi: 6, per: 'total' },
 };
 /** The 5 challenges of a week; everyone gets the same set for the same week. */
 export function weeklySet(week) {

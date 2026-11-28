@@ -2,7 +2,7 @@
 // reward, daily word, achievements, mystery parcel and banking a finished run. Pure (no DOM); every action validates and
 // returns {ok, ...} instead of throwing, so the UI can show an error shake.
 import {
-  ACHIEVEMENTS, CHARACTERS, DAILY, ITEMS, MAX_TIER, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, addXp, charById, charUpgradeCost,
+  ABILITIES, ABILITY_NEED, ACHIEVEMENTS, CHARACTERS, abilityCost, abilityDur, DAILY, ITEMS, MAX_TIER, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, addXp, charById, charUpgradeCost,
   dailyStatus, missionSet, passRunXp, passTier, rollMystery, runXp, upgradeCost, weeklySet, wordOfDay,
 } from './catalog.js';
 
@@ -75,6 +75,25 @@ export function selectChar(S, id) {
   if (!S.chars[id]) return { ok: false, reason: 'locked' };
   S.selected = id;
   return { ok: true };
+}
+
+/**
+ * v6: train a courier's ability. track 'dur' = duration (Tomas: bursts, Esme: reach), 'rate' = charge rate.
+ */
+export function buyAbility(S, id, track) {
+  if (!ABILITIES[id] || (track !== 'dur' && track !== 'rate')) return { ok: false, reason: 'unknown' };
+  if (!S.chars[id]) return { ok: false, reason: 'locked' };
+  const cost = abilityCost(S.abil[id][track]);
+  if (cost == null) return { ok: false, reason: 'max' };
+  if (!pay(S, { cells: cost })) return { ok: false, reason: 'funds' };
+  S.abil[id][track]++;
+  return { ok: true };
+}
+/** The selected courier's ability with its trained values. */
+export function ability(S, id = S.selected) {
+  const a = ABILITIES[id] || ABILITIES.rio;
+  const lv = S.abil[id] || { dur: 1, rate: 1 };
+  return { id, ...a, dur: abilityDur(id, lv.dur), need: ABILITY_NEED[lv.rate - 1], lvDur: lv.dur, lvRate: lv.rate };
 }
 
 /** Selected character's perk at its level. */
@@ -207,7 +226,7 @@ export function applyRun(S, run) {
   S.cells += run.cells;
   S.gems += run.gems;
   S.runs++;
-  const xp = runXp(run.meters, run.cells);
+  const xp = runXp(run.meters, run.cells, run.stats.deliveries || 0);
   const passBefore = passTier(S.pass.xp);
   const passGain = passRunXp({ ...run.stats, meters: run.meters });
   const pass = addPassXp(S, passGain);
@@ -234,6 +253,10 @@ export function applyRun(S, run) {
   t.shook += r.shook || 0;
   t.pieces += r.pieces || 0;
   t.rivals += r.rivals || 0;
+  t.deliveries += r.deliveries || 0;
+  t.perfect += r.perfect || 0;
+  t.abilities += r.abilities || 0;
+  t.pcombos += r.pcombos || 0;
   const unlocked = checkAchievements(S);
   return { xp, passXp: passGain, levelUps: lv.ups, isBest, newlyDone, unlocked, pass, passBefore, week };
 }
@@ -338,7 +361,10 @@ export function badges(S, today) {
     Object.keys(UPGRADES).some((k) => {
       const c = upgradeCost(S.upgrades[k]);
       return c != null && c <= S.cells;
-    }) || S.items.mystery > 0;
+    }) || S.items.mystery > 0 || Object.keys(ABILITIES).some((id) => S.chars[id] && ['dur', 'rate'].some((k) => {
+      const c = abilityCost(S.abil[id][k]);
+      return c != null && c <= S.cells;
+    }));
   const chars = CHARACTERS.some((c) => {
     if (!S.chars[c.id]) return c.unlock && !c.unlock.pass && (!c.unlock.level || S.level >= c.unlock.level) && canAfford(S, c.unlock);
     const cost = charUpgradeCost(S.chars[c.id]);
