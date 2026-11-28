@@ -221,7 +221,7 @@ if (want('first')) {
   await h.wait(150);
   await h.shot('14-first-run-shook-clank');
   // line up on the middle lane for the Rooftop Run's ramp
-  await h.until(() => window.__voltState().ahead.some((o) => o.k === 'pod' && o.l === 1 && o.a < 40 && o.a > 8), null, 30_000);
+  await h.until(() => window.__voltState().ahead.some((o) => o.k === 'pod' && o.l === 1 && o.a < 70 && o.a > 22), null, 30_000);
   for (let st2 = await h.state(); st2.lane !== 1; st2 = await h.state()) {
     await h.swipe(200, 600, st2.lane < 1 ? 320 : 80, 605);
     await h.wait(150);
@@ -351,6 +351,8 @@ if (want('stages')) {
     await h.wait(3200);
     assert.equal((await h.state()).stage, n, `debug param starts in stage ${n}`);
     if (n === 1) {
+      // steady state: once Clank has dropped out of shot (he adds ~40-60 calls while he looms)
+      await h.until(() => !window.__voltState().clankShown, null, 30_000);
       const calls = [];
       for (let i = 0; i < 6; i++) {
         calls.push((await h.dbg('info')).calls);
