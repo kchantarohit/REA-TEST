@@ -142,3 +142,27 @@ v4 is unmistakably Volt Dash. The dusk-plum street, cyan/pink lane neon, cream d
 - Animation is procedural pose blending. There are no keyframed clips in the .glb.
 
 **Frame timing from the screen run** (stage 1, headless Chromium with SwiftShader software GL, rAF quantised to 16.7 ms; relative only). High: median 66.6 ms, 98 draw calls (scene plus bloom passes), 149k triangles. Medium: median 50 ms, 89 calls, 151k triangles. Low: median 50 ms, 71 calls, 93k triangles. 54 screenshots, 0 console or page errors.
+
+---
+
+## v5 (fun and game feel): honest critique of the shipped build
+
+DEGRADED: single-context subagent run. Evidence: `out/screens-v5/*.png` (49 captures at 390x844, plus 360x780 and 412x915; Chromium with SwiftShader, touch, isMobile, DPR 1; 0 console or page errors), `scripts/selfcheck.mjs`, `scripts/sim.mjs`, and `impeccable detect` over `src/index.html` and `src/ui.js`. Nothing was uploaded. **No Android device was tested**, so everything below about feel is a hypothesis until someone plays it with a thumb.
+
+### What should now feel better (hypotheses)
+- **The first 10 seconds.** The run starts at 19 m/s (v4: 14) after a 3-2-1-GO with Clank revving behind. New players get a scripted opening: a pod to dodge (a late dodge triggers CLOSE!), a gentle one-lane brush sweep, and a short Rooftop Run, all inside 30 s. The self-check measures the timing, and the opening forgives knocks.
+- **Controls.** Swipes fire on touchmove (default 22 px) and are buffered for 120 ms, so a jump swiped just before touchdown still fires. There is 80 ms of coyote time off ledges and pod roofs. Lane changes take 0.1 s with a cubic ease-out, and a second swipe in the same gesture chains a double lane change. Air-swipe-down slams with an impact, and the slide is instant and chains into a jump. The hitbox is narrower and shorter than the model (HIT_X 0.95, side 1.2; v4: 1.15 / 1.45).
+- **Readability of danger.** Every Clank attack has a red stamp with a draining 1.5 s fuse, red lane strips on the road, a siren and a rumble. The self-check proves a warning of at least 1.47 s at every speed, at 30, 60 and 120 fps, and at the slowest Feel lane-change setting.
+- **Reward moments.** CLOSE! slow-mo, Shook Clank! (+Sparks, +2 combo), Passed Vex!, NEW BEST! at the ghost arch, a pitch-climbing Spark chain with a +N chip, and set-piece title cards. Each fires once per event.
+
+### What is still weak (observed in the shots)
+1. **Hit-stop is hard to see.** The freeze is 0.11 s and the debris freezes with it. In a still (`21-crash-hitstop.png`, held longer via a debug hook) it reads as just "Clank behind the runner". It needs a white impact frame or a ring burst to sell it. [P2]
+2. **The smash crate is small in the telegraph.** The red lane path is clear (`31a`), but the crate itself is a speck when it lands about 70 m ahead. A shadow marker at the landing spot would help. [P2]
+3. **The Spark Rush river reads as one line** from the chase camera (`44b`). It needs wider or two-row rivers. [P3]
+4. **Arches pass overhead as bright cyan bars** with the lower camera (`12`, `31a`). They belong to the world, but they flash across the HUD band. [P3]
+5. **Draw calls.** Steady state: Medium 84, High 99, Low 67. Spikes to about 127-141 on Medium while Clank is in shot (run start, attacks): his merged parts plus ink hulls. The target was about 90 at steady state; his share should be merged further. [P2]
+6. **Laser Alley beat sync** locks the tempo and phase at the moment the piece starts. Speed creeps up slightly during the alley, so the gates can drift off the beat by its end. [P3]
+7. **The economy favours long runs.** Average and good players finish the upgrades within days (see BALANCE.md). Casual pacing was the tuning target. [P2]
+
+### Clean-room check
+Volt Dash's own identity is kept: the dusk highway, the five stages, the dispatch-board UI, six couriers plus Juno (an original night-bus driver), Vex (an original rival), and Clank the street-sweeper. There are no trains or rail yards, no inspector and dog, no graffiti, no hoverboards and no chibi proportions. All music and sound are synthesised in code. The detector reports one finding, the red danger glow, which is functional (Clank's vignette and the surge edge), as in v3 and v4.
