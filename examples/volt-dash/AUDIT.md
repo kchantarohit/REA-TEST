@@ -140,3 +140,5 @@ v4 is unmistakably Volt Dash. The dusk-plum street, cyan/pink lane neon, cream d
 - Software rendering only. Frame times in the screen run (below) are relative, not device numbers. On a real mid-range GPU the draw-call count, not fill rate, is the likeliest limit.
 - Couriers are 4.7-5.2k triangles (Oskar, with glasses and beard, is the heaviest at 5.2k). Faces are small in the chase camera by design.
 - Animation is procedural pose blending. There are no keyframed clips in the .glb.
+
+**Frame timing from the screen run** (stage 1, headless Chromium with SwiftShader software GL, rAF quantised to 16.7 ms; relative only). High: median 66.6 ms, 98 draw calls (scene plus bloom passes), 149k triangles. Medium: median 50 ms, 89 calls, 151k triangles. Low: median 50 ms, 71 calls, 93k triangles. 54 screenshots, 0 console or page errors.
