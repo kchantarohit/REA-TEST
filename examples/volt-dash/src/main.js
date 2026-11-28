@@ -5,6 +5,10 @@
 // run-start countdown, near-miss slow-mo, crash hit-stop, Clank's telegraphed attacks
 // (attacks.js), set pieces (setpieces.js) with the Rival Dash, the ghost best line, the Route
 // Pass and weekly challenges, and the hidden Feel panel.
+// v6 (more to do in every run): a special ability per courier (meter, HUD button, two-finger
+// tap), five new pickups (Zipline Hook, Glide Kite, Stomp Boots, Buddy Drone, the road Mystery
+// Parcel), named power-up combos, delivery jobs with a drop-off door, a pacing guard so big
+// moments never stack, and the louder limited mix with volume sliders.
 import {
   Color, DirectionalLight, HemisphereLight, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderTarget, WebGLRenderer,
 } from 'three';
@@ -66,7 +70,14 @@ const NEAR_MISS = 0.8; // seconds after leaving a lane that dodging its obstacle
 const CLOSE = 0.45; // ...and a dodge this late is a near-miss ("CLOSE!": slow-mo, whoosh, combo)
 const SLOW_T = 0.25; // near-miss slow-mo, real seconds at SLOW_K speed
 const SLOW_K = 0.4;
-const HIT_STOP = 0.11; // crash freeze
+const HIT_STOP = 0.15; // crash freeze (v5: 0.11 s, too short to read) plus a white impact frame
+const GLIDE_Y = 3.0; // kite glide height (over every obstacle)
+const LAND_GRACE = 0.6; // invulnerable seconds after a zipline or glide sets you down
+const STOMP_LEN = 25;
+const DRONE_REACH = 16;
+const AB_ICON = { rio: 'abRio', mina: 'abMina', tomas: 'abTomas', esme: 'abEsme', noor: 'abNoor', oskar: 'abOskar', juno: 'abJuno' };
+const AB_INDEX = { rio: 0, mina: 1, tomas: 2, esme: 3, noor: 4, oskar: 5, juno: 6 };
+const RUSH_SMASH = new Set(['barrier', 'gate', 'crate', 'laser']);
 const COUNT_STEP = 0.62; // 3-2-1-GO beat
 const ATTACK_TITLES = {
   sweep: ['Brush sweep!', 'Get out of the red lane'],
@@ -92,7 +103,7 @@ async function boot() {
   const feel = openFeel(storage); // the Feel panel's values live in their own key
   const F = () => feel.data;
   const forcePiece = params.get('piece') || '';
-  const audio = createAudio({ sound: S().settings.sound, music: S().settings.music });
+  const audio = createAudio({ sound: S().settings.sound, music: S().settings.music, sfxVol: S().settings.sfxVol / 100, musicVol: S().settings.musicVol / 100 });
   const today = () => C.dayKey(new Date());
   const week = () => C.weekKey(new Date());
   const weekLeft = () => {
@@ -281,6 +292,10 @@ async function boot() {
     piece: /** @type {{id: string}|null} */ (null), slick: false, race: { on: false, lead: 0, won: false, lane: 0, sparks: 0 },
     ghostAt: -1, ghostDone: false, laneTime: T.LANE_TIME, practiceUsed: false, pausedFrom: 'playing',
     stats: /** @type {Record<string, number>} */ ({}),
+    // v6
+    ab: { id: 'rio', name: '', color: '#3ee6f0', need: 100, dur: 5, charge: 0, full: false, on: 0, max: 1, barge: 0, path: 0, tip: false },
+    deliv: { phase: 'idle', next: 22, t: 0, max: 1, dropS: 0, plan: 0, perfect: true, seen: false },
+    abCam: 0, comboLive: new Set(), stompCd: 0,
     doneAtStart: [false, false, false],
     toasted: [false, false, false],
   };
@@ -288,8 +303,10 @@ async function boot() {
     lane: 1, laneFrom: 1, x: 0, xFrom: 0, xTo: 0, laneT: 1, laneVel: 0, y: 0, vy: 0,
     grounded: true, floor: 0, rollT: 0, jumpBuf: 0, leftLane: -1, leftAt: -99, scooter: 0,
     airT: 0, jumped: false, slam: false, rollAt: -9, bounceT: 0,
-    power: { magnet: 0, spring: 0, shield: 0, x2: 0, hyper: 0 },
-    powerMax: { magnet: 1, spring: 1, shield: 1, x2: 1, hyper: 1 },
+    power: { magnet: 0, spring: 0, shield: 0, x2: 0, hyper: 0, zip: 0, kite: 0, stomp: 0, drone: 0 },
+    powerMax: { magnet: 1, spring: 1, shield: 1, x2: 1, hyper: 1, zip: 1, kite: 1, stomp: 1, drone: 1 },
+    // v6: zipline ride, kite held / gliding, drone hit, Noor's double jump used
+    zip: /** @type {{lane: number, s0: number, s1: number}|null} */ (null), kiteHeld: 0, glide: 0, glideExtra: 0, droneHit: 0, dbl: false,
   };
 
   function resetPlayer() {
@@ -297,10 +314,14 @@ async function boot() {
     Object.assign(P, { grounded: true, floor: 0, rollT: 0, jumpBuf: 0, leftLane: -1, leftAt: -99, scooter: 0 });
     Object.assign(P, { airT: 0, jumped: false, slam: false, rollAt: -9, bounceT: 0 });
     for (const k in P.power) P.power[k] = 0;
+    Object.assign(P, { zip: null, kiteHeld: 0, glide: 0, glideExtra: 0, droneHit: 0, dbl: false });
     inputBuf.clear();
   }
   const inputBuf = createActionBuffer(BUFFER);
   const isHyper = () => P.power.hyper > 0 || G.d < G.dashTo;
+  /** v6: up above the traffic (Hyper Dash, a zipline ride or a kite glide): nothing on the road can hit you. */
+  const flying = () => isHyper() || !!P.zip || P.glide > 0;
+  const abOn = (id) => G.ab.on > 0 && G.ab.id === id;
   const safe = () => G.invulnT > 0 || god;
 
   // ---------- menu actions ----------
@@ -460,6 +481,29 @@ async function boot() {
         audio.play('toggle');
         if (arg === 'vibe') vibrate(30);
         commit();
+        break;
+      }
+      case 'vol': {
+        const key = arg === 'music' ? 'musicVol' : 'sfxVol';
+        S().settings[key] = Math.max(0, Math.min(100, Math.round(Number(/** @type {HTMLInputElement} */ (el).value) || 0)));
+        applySettings();
+        ui.volValue(arg, S().settings[key]);
+        save.persist();
+        break;
+      }
+      case 'vol-test':
+        audio.play(arg === 'music' ? 'ready' : 'pickup');
+        break;
+      case 'ability':
+        activateAbility();
+        break;
+      case 'ab-up':
+      case 'ab-rate': {
+        const id = arg;
+        if (spend(M.buyAbility(S(), id, a === 'ab-up' ? 'dur' : 'rate'), el, 'cells')) {
+          const ab = M.ability(S(), id);
+          ui.toast({ ic: AB_ICON[id], tone: 'gold', title: `${ab.name} trained`, sub: a === 'ab-up' ? `Level ${ab.lvDur} of 5` : `Charges faster (level ${ab.lvRate} of 5)` });
+        }
         break;
       }
       case 'quality':
@@ -664,6 +708,7 @@ async function boot() {
     const st = S().settings;
     audio.setSound(st.sound);
     audio.setMusic(st.music);
+    audio.setVolumes(st.sfxVol / 100, st.musicVol / 100);
     world.setQuality(st.quality);
     const t = tier();
     fx.setQuality(t.fx);
@@ -715,6 +760,19 @@ async function boot() {
     });
     G.attack = { plan: null, phase: 'idle', t: 0, lanes: [], crateS: 0, ok: true, sweepK: 0 };
     G.race = { on: false, lead: 0, won: false, lane: 0, sparks: 0 };
+    // v6: the selected courier's ability, an empty meter, the first parcel after ~22 s
+    const ab = M.ability(s);
+    Object.assign(G.ab, { id: ab.id, name: ab.name, color: ab.color, need: ab.need, dur: ab.dur, charge: 0, full: false, on: 0, max: 1, barge: 0, path: 0, tip: !s.tips.ability });
+    G.deliv = { phase: 'idle', next: G.opening ? 40 : 22, t: 0, max: 1, dropS: 0, plan: 0, perfect: true, seen: false };
+    Object.assign(G.stats, { deliveries: 0, perfect: 0, abilities: 0, pcombos: 0 });
+    G.abCam = 0;
+    G.comboLive.clear();
+    G.stompCd = 0;
+    entities.setPath([]);
+    audio.setPitch(1);
+    ui.ability(0, false, ab.color, AB_ICON[ab.id], ab.name);
+    ui.delivery(null);
+    ui.tint('');
     rival.show(false);
     audio.lockTempo(0);
     world.setRain?.(0);
@@ -822,6 +880,9 @@ async function boot() {
     fx.clear();
     rival.show(false);
     audio.lockTempo(0);
+    audio.setPitch(1);
+    G.ab.on = 0;
+    G.deliv.phase = 'idle';
     audio.setIntensity(0);
     audio.song(0, 'menu');
     audio.unlock();
@@ -856,8 +917,23 @@ async function boot() {
       G.invulnT = INVULN_TIME;
       G.shake = 0.35;
       sidestep(cause);
+      if (G.deliv.phase === 'carry') G.deliv.perfect = false;
       audio.play('shield');
       vibrate(40);
+      return false;
+    }
+    if (P.power.drone > 0 && P.droneHit > 0) {
+      // v6: the Buddy Drone throws itself in the way, then it is gone
+      P.droneHit = 0;
+      P.power.drone = 0;
+      G.invulnT = INVULN_TIME;
+      G.shake = 0.4;
+      sidestep(cause);
+      fx.ring(P.x, P.y + 1.2, -0.6, '#c8ff4a');
+      audio.play('block');
+      vibrate(40);
+      ui.attackResult('Drone took the hit!', true, 'drone');
+      if (G.deliv.phase === 'carry') G.deliv.perfect = false;
       return false;
     }
     if (P.scooter > 0) {
@@ -886,9 +962,13 @@ async function boot() {
     G.mode = 'dying';
     G.dyingT = 0;
     G.cause = cause;
+    endAbility();
+    if (G.deliv.phase !== 'idle') deliveryFail('', true); // a crash loses the parcel
     G.caughtBy = cause === 'caught';
     // impact juice: hit-stop, screen punch + shake, chromatic flash (High), debris, thud + rumble
     G.hitStop = HIT_STOP;
+    ui.impact();
+    audio.play('impact');
     G.shake = 0.95;
     G.chroma = 1;
     camFx.punch = 1;
@@ -943,7 +1023,8 @@ async function boot() {
     entities.clearAhead(G.d - 6, G.d + 50);
     hero.revive();
     hero.reset();
-    Object.assign(P, { y: 0, vy: 0, grounded: true, floor: 0, rollT: 0, jumpBuf: 0, scooter: 0 });
+    Object.assign(P, { y: 0, vy: 0, grounded: true, floor: 0, rollT: 0, jumpBuf: 0, scooter: 0, zip: null, glide: 0 });
+    G.deliv.next = G.run + 15;
     chase.hide();
     ui.chase(0);
     endAttack(true);
@@ -988,6 +1069,8 @@ async function boot() {
         { ic: 'combo', label: 'Best combo', value: G.stats.bestCombo },
         { ic: 'near', label: 'Near-misses', value: G.stats.near },
         { ic: 'clank', label: 'Shook Clank', value: G.stats.shook + G.stats.escapes },
+        { ic: 'deliver', label: 'Delivered', value: G.stats.deliveries },
+        { ic: AB_ICON[G.ab.id], label: G.ab.name, value: G.stats.abilities },
         { ic: 'star', label: 'XP', value: res.xp },
       ],
       pass: { tier: pass.tier, before: res.passBefore.tier, done: pass.done, frac: frac(pass), fromFrac: pass.tier > res.passBefore.tier ? 0 : frac(res.passBefore), gained: res.passXp },
@@ -1039,8 +1122,18 @@ async function boot() {
     if (a === 'down') return roll();
     return true;
   }
+  /** Lane change that ignores the in-flight tween (landing auto-steer after a glide or zipline). */
+  function steerTo(lane) {
+    if (lane === P.lane || lane < 0) return;
+    P.laneFrom = P.lane;
+    P.lane = lane;
+    P.xFrom = P.x;
+    P.xTo = T.laneX(lane);
+    P.laneT = 0;
+  }
   function changeLane(dir) {
     if (P.bounceT > 0) return false;
+    if (P.zip) return true; // on the cable: swipe down to let go
     const target = P.lane + dir;
     if (target < 0 || target >= T.LANES) return true; // nowhere to go: drop it
     if (P.laneT < 1) return false; // lane by lane: a swipe mid-change stays buffered until this one lands
@@ -1070,15 +1163,52 @@ async function boot() {
   }
 
   function jump() {
-    if (isHyper()) return true;
+    if (flying()) return true;
+    if (P.kiteHeld > 0 && (P.grounded || canJump(P.grounded, P.airT, P.jumped))) {
+      // v6 Glide Kite: this jump opens the kite and becomes a long glide
+      doJump();
+      P.kiteHeld = 0;
+      P.glide = M.powerDuration(S(), 'kite');
+      P.glideExtra = 0;
+      P.power.kite = P.glide;
+      P.powerMax.kite = P.glide;
+      audio.play('glide');
+      vibrate(20);
+      ui.closePop('GLIDE!', 'Swipe to steer, down to drop');
+      return true;
+    }
     if (canJump(P.grounded, P.airT, P.jumped)) {
       doJump();
+      return true;
+    }
+    if (abOn('noor') && !P.dbl) {
+      // Air Time: one extra jump in the air
+      P.dbl = true;
+      doJump();
+      fx.land(P.x, P.y, 0.6, '#b58cff');
       return true;
     }
     return false; // in the air: wait in the buffer for touchdown
   }
 
   function roll() {
+    if (P.zip) {
+      // let go of the cable early: you drop where you are (a short grace covers the landing)
+      P.zip = null;
+      P.power.zip = 0;
+      G.invulnT = Math.max(G.invulnT, 0.35);
+      audio.play('roll');
+      return true;
+    }
+    if (P.glide > 0) {
+      P.glide = 0;
+      P.power.kite = 0;
+      P.vy = Math.min(P.vy, -6);
+      G.invulnT = Math.max(G.invulnT, 0.35);
+      audio.play('roll');
+      return true;
+    }
+    if (P.power.stomp > 0 && G.stompCd <= 0) stompWave();
     if (isHyper()) return true;
     if (!P.grounded) {
       P.vy = Math.min(P.vy, SLAM_V); // slam down hard
@@ -1120,6 +1250,10 @@ async function boot() {
       return;
     }
     if (G.mode !== 'playing') return;
+    if (a === 'ability') {
+      activateAbility();
+      return;
+    }
     if (a === 'left' || a === 'right' || a === 'up' || a === 'down') {
       inputBuf.push(a, G.run);
       inputBuf.drain(G.run, tryAction);
@@ -1152,14 +1286,22 @@ async function boot() {
     for (const ob of entities.obstacles) {
       if (ob.kind !== 'pod' || ob.lane !== lane) continue;
       const front = T.podFront(ob);
-      if (d + HALF_D * 0.6 > front && d - HALF_D * 0.6 < ob.s + ob.len && y < T.POD_H - STEP) return true;
-      if (ob.ramp && d >= ob.s && d < front && T.podSurface(ob, d) > y + STEP) return true;
+      if ((d + HALF_D * 0.6 > front && d - HALF_D * 0.6 < ob.s + ob.len && y < T.POD_H - STEP) || (ob.ramp && d >= ob.s && d < front && T.podSurface(ob, d) > y + STEP)) {
+        if (G.ab.barge > 0) {
+          smash(ob, true); // Tomas shoulders the pod aside
+          return false;
+        }
+        return true;
+      }
     }
     return false;
   }
 
+  /** @type {any} the obstacle hitTest last reported */
+  let hitOb = null;
   /** @returns {keyof typeof CAUSES | null} */
   function hitTest(d) {
+    hitOb = null;
     const top = P.y + (P.rollT > 0 ? ROLL_H : STAND_H);
     for (const ob of entities.obstacles) {
       if (ob.kind === 'gap') continue;
@@ -1168,6 +1310,7 @@ async function boot() {
       const front = ob.kind === 'pod' ? T.podFront(ob) : ob.kind === 'roller' ? T.rollerS(ob, d) : ob.s;
       const back = ob.kind === 'roller' ? front + ob.len : ob.s + ob.len;
       if (d + HIT_D <= front || d - HIT_D >= back) continue;
+      hitOb = ob;
       switch (ob.kind) {
         case 'crate':
           if (P.y < T.CRATE_H - 0.2) return 'crate';
@@ -1199,6 +1342,7 @@ async function boot() {
 
   /** Side bump: Clank closes in; a second bump while he is close gets you caught. */
   function stumble(force = false) {
+    if (G.deliv.phase === 'carry') G.deliv.perfect = false;
     G.shake = 0.4;
     hero.stumble();
     audio.play('bump');
@@ -1224,15 +1368,16 @@ async function boot() {
     G.comboM = 1;
     ui.combo(0, 0, 1);
   }
-  /** @param {'jump'|'roll'|'near'} kind */
-  function trick(kind) {
+  /** @param {'jump'|'roll'|'near'} kind @param {boolean} [quiet] no word popup (another callout owns the screen) */
+  function trick(kind, quiet = false) {
     G.combo = C.comboAdd(G.combo, G.run);
     const n = G.combo.n;
     G.stats.bestCombo = Math.max(G.stats.bestCombo, n);
     G.comboM = C.comboMult(n);
+    addCharge(C.CHARGE.trick);
     const word = C.comboWord(n);
     ui.combo(n, 1, G.comboM, kind);
-    if (word) {
+    if (word && !quiet) {
       ui.comboPop(word, n, G.comboM);
       audio.play('combo', Math.floor(n / 3));
       vibrate(15);
@@ -1247,6 +1392,7 @@ async function boot() {
     if (G.run - G.lastClose < 0.5) return; // a burst of them still counts, but shouts once
     G.lastClose = G.run;
     G.stats.near++;
+    addCharge(C.CHARGE.near);
     trick('near');
     if (G.slowCd <= 0) {
       G.slowT = SLOW_T;
@@ -1297,10 +1443,11 @@ async function boot() {
     stumble();
   }
 
-  const x2 = () => (P.power.x2 > 0 ? 2 : 1);
+  const x2 = () => (P.power.x2 > 0 || abOn('oskar') ? 2 : 1);
 
-  function collectCell() {
-    G.cells++;
+  function collectCell(n = 1) {
+    G.cells += n;
+    addCharge(C.CHARGE.spark * n);
     fx.burst(P.x, P.y + 0.9, -0.4, '#ffd84a', 4);
     G.score += 5 * G.mult * x2() * G.comboM;
     G.streak = G.time - G.lastCell < 0.45 ? G.streak + 1 : 0;
@@ -1314,8 +1461,22 @@ async function boot() {
     }
   }
 
-  function givePower(kind) {
+  function givePower(kind, p = null) {
+    if (kind === 'parcel') return openRoadParcel();
+    if (kind === 'zip') return startZip(p);
+    if (kind === 'kite') {
+      P.kiteHeld = 25; // held until the next jump (or 25 s)
+      G.stats.powers++;
+      audio.play('power');
+      vibrate(20);
+      ui.closePop('KITE!', 'Jump to glide');
+      return;
+    }
     const dur = M.powerDuration(S(), kind);
+    if (kind === 'drone') {
+      P.droneHit = 1;
+      audio.play('drone');
+    }
     P.power[kind] = dur;
     P.powerMax[kind] = dur;
     if (kind === 'shield') G.shieldHits = G.perk.kind === 'shield' && G.perk.level >= 5 ? 2 : 1;
@@ -1348,9 +1509,17 @@ async function boot() {
     for (let i = powers.length - 1; i >= 0; i--) {
       const p = powers[i];
       if (!near(p.s, T.laneX(p.lane), p.y, 1.0, 1.1, 1.3)) continue;
-      givePower(p.kind);
-      fx.burst(P.x, P.y + 0.9, -0.4, POWER_COLORS[p.kind], 14);
       entities.removePower(i);
+      givePower(p.kind, p);
+      fx.burst(P.x, P.y + 0.9, -0.4, POWER_COLORS[p.kind], 14);
+    }
+    // v6: the delivery parcel
+    const parcels = entities.parcels;
+    for (let i = parcels.length - 1; i >= 0; i--) {
+      const q = parcels[i];
+      if (!near(q.s, T.laneX(q.lane), q.y, 1.1, 1.2, 1.5)) continue;
+      entities.removeParcel(i);
+      startDelivery();
     }
     const gems = entities.gems;
     for (let i = gems.length - 1; i >= 0; i--) {
@@ -1400,15 +1569,24 @@ async function boot() {
     }
 
     P.rollT = Math.max(0, P.rollT - h);
-    if (hyper) {
-      P.y += (HYPER_Y - P.y) * Math.min(1, h * 8);
+    if (P.zip) {
+      // hanging from the cable: locked to its lane, above the traffic
+      P.x += (T.laneX(P.zip.lane) - P.x) * Math.min(1, h * 14);
+      P.lane = P.zip.lane;
+      P.laneT = 1;
+      if (d >= P.zip.s1) endZip();
+    }
+    const air = hyper ? HYPER_Y : P.zip ? T.ZIP_Y : P.glide > 0 ? GLIDE_Y : -1;
+    if (air > 0) {
+      P.y += (air - P.y) * Math.min(1, h * (P.glide > 0 ? 5 : 8));
       P.vy = 0;
       P.grounded = false;
       P.rollT = 0;
       P.floor = Math.max(0, floorAt(laneOf(P.x), d, P.y));
     } else {
       // fast rise, a short hang at the apex, a faster fall; a slam drops like a stone
-      P.vy -= (P.slam ? G.grav * 2 : gravityAt(P.vy, G.grav)) * h;
+      // Air Time floats down slowly (the fall is the glide)
+      P.vy -= (P.slam ? G.grav * 2 : gravityAt(P.vy, G.grav) * (abOn('noor') && P.vy < 0 ? 0.3 : 1)) * h;
       P.y += P.vy * h;
       P.floor = floorAt(laneOf(P.x), d, P.y);
       if (P.y <= P.floor) {
@@ -1430,6 +1608,7 @@ async function boot() {
         }
         P.y = P.floor;
         P.vy = 0;
+        P.dbl = false;
         P.grounded = true;
         P.airT = 0;
         P.jumped = false;
@@ -1446,32 +1625,55 @@ async function boot() {
       }
     }
 
-    if (!hyper && !safe()) {
-      const hit = hitTest(d);
+    if (air < 0 && !safe()) {
+      let hit = hitTest(d);
+      // v6: Rio's Rush Hour smashes barriers, gates, lasers and crates; Tomas bursts through anything
+      if (hit && hitOb && ((abOn('rio') && RUSH_SMASH.has(hitOb.kind)) || G.ab.barge > 0)) {
+        smash(hitOb, !abOn('rio') || !RUSH_SMASH.has(hitOb.kind));
+        hit = null;
+      }
       if (hit && crash(hit)) return;
     }
-    scoreTricks(d, hyper);
+    scoreTricks(d, air > 0);
     for (const ob of entities.obstacles) {
       if (ob.kind !== 'gate' || ob.done || d - HALF_D <= ob.s + ob.len) continue;
       ob.done = true;
       if (Math.abs(P.x - T.laneX(ob.lane)) < HIT_X && P.rollT > 0) G.stats.gates++;
     }
-    pickups(d, hyper);
+    pickups(d, hyper || !!P.zip);
+    // the drop-off door
+    const dr = entities.drops[0];
+    if (dr && !dr.done && d > dr.s + 0.3) {
+      dr.done = true;
+      if (G.deliv.phase === 'carry') {
+        if (Math.abs(P.x - T.laneX(dr.lane)) < 1.05) delivered();
+        else deliveryFail('Wrong door!');
+      }
+    }
   }
 
   /** Magnet (and Hyper Dash) pull nearby cells off the track; pulled cells fly to the hero. */
   function magnet(dt, hyper) {
     const cells = entities.cells;
     const cy = P.y + 0.75;
-    const pulling = P.power.magnet > 0 || hyper;
-    const range = hyper ? 45 : MAGNET_RANGE;
+    const mina = abOn('mina');
+    const pulling = P.power.magnet > 0 || hyper || mina;
+    // v6 combos: Vortex (magnet + Hyper Dash) and Sky Sweep (magnet + kite) reach much further
+    const range = G.comboLive.has('sweep') ? 95 : G.comboLive.has('vortex') ? 90 : mina ? 70 : hyper ? 45 : MAGNET_RANGE;
+    const drone = P.power.drone > 0;
     let trails = true;
     for (let i = cells.length - 1; i >= 0; i--) {
       const c = cells[i];
       if (!c.pulled) {
         const ahead = c.s - G.d;
-        if (!pulling || ahead > range || ahead < -1) continue;
-        Object.assign(c, { pulled: true, px: c.x, py: c.y, pz: -ahead });
+        // the Buddy Drone grabs Sparks in the other two lanes
+        const droneGrab = drone && ahead < DRONE_REACH && ahead > -1 && Math.abs(c.x - P.x) > 1.1;
+        if (!droneGrab && (!pulling || ahead > range || ahead < -1)) continue;
+        c.pulled = true;
+        c.px = c.x;
+        c.py = c.y;
+        c.pz = -ahead;
+        c.dbl = droneGrab && G.comboLive.has('shift'); // Double Shift: drone Sparks count twice
       }
       const dx = P.x - c.px;
       const dy = cy - c.py;
@@ -1480,14 +1682,316 @@ async function boot() {
       if (trails) trails = fx.trail(dt, c.px, c.py, c.pz); // magnet trail
       const move = (G.speed * (hyper ? HYPER_MUL : 1) + 28) * dt;
       if (dist <= Math.max(move, 0.7)) {
+        const dbl = c.dbl;
         entities.removeCell(i);
-        collectCell();
+        collectCell(dbl ? 2 : 1);
         continue;
       }
       c.px += (dx / dist) * move;
       c.py += (dy / dist) * move;
       c.pz += (dz / dist) * move;
     }
+  }
+
+  // ---------- v6: courier abilities ----------
+  /** Fill the ability meter (nothing charges while the ability runs). */
+  function addCharge(pts) {
+    const A = G.ab;
+    if (A.on > 0 || A.full || G.mode !== 'playing') return;
+    A.charge = Math.min(A.need, A.charge + pts);
+    if (A.charge >= A.need) {
+      A.full = true;
+      audio.play('ready');
+      vibrate([20, 40, 20, 40, 60]);
+      ui.abilityReady(true);
+      if (A.tip) ui.tip(AB_ICON[A.id], `${A.name} is ready! Tap the button or tap with two fingers`);
+    }
+  }
+  function activateAbility() {
+    const A = G.ab;
+    if (G.mode !== 'playing' || !A.full || A.on > 0) return false;
+    A.full = false;
+    A.charge = 0;
+    A.on = A.max = A.id === 'tomas' ? 12 : A.id === 'esme' ? 1.2 : A.dur;
+    G.stats.abilities++;
+    G.abCam = 0.8;
+    camFx.fovK = 1.4; // FOV kicks out for the moment
+    G.shake = Math.max(G.shake, 0.3);
+    audio.play('ability', AB_INDEX[A.id]);
+    vibrate([30, 30, 60]);
+    ui.abilityReady(false);
+    if (A.id === 'oskar') ui.stamp('Stamped!', '#1d6e55', `${A.name}: ${C.ABILITIES[A.id].sub}`); // his moment is the stamp itself
+    else ui.abilityCall(A.name, C.ABILITIES[A.id].sub, A.color, AB_ICON[A.id]);
+    if (A.tip) {
+      A.tip = false;
+      S().tips.ability = true;
+      save.persist();
+      ui.tip('', '');
+    }
+    const d = G.d;
+    switch (A.id) {
+      case 'rio':
+        pushClank();
+        break;
+      case 'tomas':
+        A.barge = A.dur; // dur holds how many obstacles he bursts through
+        break;
+      case 'esme': {
+        // every obstacle in sight bursts into a shower of Sparks
+        const obs = entities.obstacles;
+        for (let i = obs.length - 1; i >= 0; i--) {
+          const o = obs[i];
+          const a = o.s; // by the row it meets you at (rollers are still rolling in)
+          if (a < d + 3 || a > d + A.dur) continue;
+          const x = o.kind === 'slider' ? T.sliderX(o, d) : T.laneX(o.lane);
+          const at = T.obstacleSpan(o, d)[0];
+          if (o.kind !== 'gap') entities.addCells(x, at + 0.6, o.kind === 'pod' ? 8 : 5);
+          if (at - d < 70) fx.pop(x, 0.6, -(at - d), '#ff4f7b', 10);
+          entities.removeObstacle(i);
+        }
+        ui.flash('#ff4f7b');
+        break;
+      }
+      case 'oskar':
+        endAttack(true);
+        chase.push(A.dur);
+        ui.chase(0);
+        break;
+      case 'juno':
+        audio.setPitch(0.72);
+        ui.tint('slip');
+        break;
+      default:
+        break;
+    }
+    if (A.id === 'mina') ui.tint('mina');
+    return true;
+  }
+  function endAbility() {
+    const A = G.ab;
+    A.on = 0;
+    A.barge = 0;
+    entities.setPath([]);
+    audio.setPitch(1);
+    ui.tint('');
+  }
+  /** Burst through an obstacle (Rush Hour, Shoulder Barge): debris, a few Sparks, no crash. */
+  function smash(ob, barge) {
+    const x = ob.kind === 'slider' ? T.sliderX(ob, G.d) : T.laneX(ob.lane);
+    const [a] = T.obstacleSpan(ob, G.d);
+    fx.debris(x, 0.4, -(a - G.d) - 0.4, DEBRIS[ob.kind] || '#c98a4a', 14);
+    entities.addCells(x, Math.max(a, G.d) + 3, 3, 1.0);
+    entities.removeOb(ob);
+    G.shake = Math.max(G.shake, 0.45);
+    camFx.punch = Math.max(camFx.punch, 0.35);
+    audio.play('slam');
+    vibrate(25);
+    trick('near', true);
+    if (barge && G.ab.barge > 0) {
+      G.ab.barge--;
+      ui.closePop('BARGE!', G.ab.barge ? `${G.ab.barge} left` : 'Last one');
+      if (!G.ab.barge) G.ab.on = Math.min(G.ab.on, 0.3);
+    } else ui.closePop('SMASH!', '');
+  }
+  /** Stomp Boots: a shockwave that clears your lane ahead (all three with Wrecking Crew). */
+  function stompWave() {
+    G.stompCd = 0.5;
+    const all = G.comboLive.has('wreck');
+    const d = G.d;
+    const obs = entities.obstacles;
+    for (let i = obs.length - 1; i >= 0; i--) {
+      const o = obs[i];
+      if (o.kind === 'gap') continue; // a hole stays a hole
+      const lane = o.kind === 'slider' ? Math.round(T.sliderX(o, d) / T.LANE_W) + 1 : o.lane;
+      if (!all && lane !== P.lane) continue;
+      const [a, b] = T.obstacleSpan(o, d);
+      if (b < d + 0.5 || a > d + STOMP_LEN) continue;
+      fx.pop(T.laneX(lane), 0.5, -(a - d), DEBRIS[o.kind] || '#ff8a2b', 8);
+      entities.removeObstacle(i);
+    }
+    for (const l of all ? [0, 1, 2] : [P.lane]) fx.wave(T.laneX(l), -1, STOMP_LEN, '#ff8a2b');
+    G.shake = Math.max(G.shake, 0.5);
+    camFx.dipV -= 3;
+    audio.play('stomp');
+    vibrate([30, 20, 50]);
+  }
+
+  // ---------- v6: zipline, kite, road parcel ----------
+  function startZip(p) {
+    const z = entities.zips.find((q) => q.lane === (p ? p.lane : P.lane) && Math.abs(q.s0 - G.d) < 14);
+    if (!z) return givePower('magnet');
+    P.zip = { lane: z.lane, s0: z.s0, s1: z.s1 };
+    P.power.zip = 1;
+    P.glide = 0;
+    P.vy = 0;
+    G.stats.powers++;
+    pushClank();
+    audio.play('zip');
+    vibrate([15, 20, 30]);
+    ui.closePop('ZIPLINE!', 'Swipe down to let go');
+  }
+  function endZip() {
+    const ahead = T.LAND_SECS * G.speed + 6;
+    steerTo(T.landingLane(entities.obstacles, G.d, P.zip.lane, ahead));
+    P.zip = null;
+    P.power.zip = 0;
+    P.vy = 0;
+    G.invulnT = Math.max(G.invulnT, LAND_GRACE);
+  }
+  /** The glide ends: drop into a clear lane, or hold on a moment longer until one opens. */
+  function endGlide(dt) {
+    const lane = T.landingLane(entities.obstacles, G.d, P.lane, T.LAND_SECS * G.speed + 6);
+    if (lane < 0 && P.glideExtra < 2.5) {
+      P.glide = dt + 0.05;
+      P.glideExtra += dt;
+      return;
+    }
+    steerTo(lane);
+    P.glide = 0;
+    P.power.kite = 0;
+    G.invulnT = Math.max(G.invulnT, LAND_GRACE);
+  }
+  function openRoadParcel() {
+    const prize = C.rollRoadParcel(Math.random(), Math.random());
+    audio.play(prize.jackpot ? 'jackpot' : 'unbox');
+    vibrate(prize.jackpot ? [20, 40, 20, 40, 80] : [15, 30, 15]);
+    if (prize.power) {
+      givePower(prize.power);
+      ui.unbox(C.UPGRADES[prize.power].name, prize.power, false);
+    } else if (prize.gems) {
+      G.gems += prize.gems;
+      ui.unbox(`${prize.gems} Gem${prize.gems > 1 ? 's' : ''}`, 'gem', false);
+    } else if (prize.cells) {
+      G.cells += prize.cells;
+      ui.unbox(`JACKPOT! ${prize.cells} Sparks`, 'cell', true);
+    } else {
+      ui.unbox(`JACKPOT! ${G.ab.name} charged`, AB_ICON[G.ab.id], true);
+      addCharge(G.ab.need);
+    }
+  }
+
+  // ---------- v6: delivery jobs ----------
+  /** A big moment is already on screen (set piece, Clank attack, zipline, stage swing): wait. */
+  const busy = () => !!G.piece || G.attack.phase !== 'idle' || (!!G.attack.plan && G.attack.plan.sHit - G.d < 420) || !!P.zip || G.sweepT > 0;
+  function startDelivery() {
+    const D = G.deliv;
+    const dist = C.DELIVERY.DIST[0] + Math.random() * (C.DELIVERY.DIST[1] - C.DELIVERY.DIST[0]);
+    D.phase = 'carry';
+    D.plan = D.dropS = G.d + dist;
+    D.t = D.max = C.DELIVERY.timer(dist, G.speed);
+    D.perfect = true;
+    entities.requestDrop(D.dropS);
+    audio.play('pickup');
+    vibrate([15, 25, 15]);
+    ui.bigPop('Parcel on board!', 'Find the glowing door', '#ffc46b');
+    fx.burst(P.x, P.y + 1, -0.4, '#ffd84a', 16);
+  }
+  function delivered() {
+    const D = G.deliv;
+    const pay = C.DELIVERY.sparks(G.stage) + (D.perfect ? C.DELIVERY.perfect(G.stage) : 0);
+    G.cells += pay;
+    G.stats.deliveries++;
+    if (D.perfect) G.stats.perfect++;
+    D.phase = 'idle';
+    D.next = G.run + C.DELIVERY.EVERY[0] + Math.random() * (C.DELIVERY.EVERY[1] - C.DELIVERY.EVERY[0]);
+    for (let k = 0; k < C.DELIVERY.COMBO; k++) trick('near', true);
+    addCharge(C.DELIVERY.CHARGE);
+    ui.delivery(null);
+    ui.delivered(D.perfect, pay);
+    audio.play('delivered');
+    vibrate([30, 40, 30, 40, 90]);
+    G.abCam = Math.max(G.abCam, 0.6);
+    fx.burst(P.x, P.y + 1, -0.4, '#ffd84a', 24);
+  }
+  /** Parcel lost (too slow, wrong door, or a crash); `silent` skips the callout. */
+  function deliveryFail(why, silent = false) {
+    const D = G.deliv;
+    const was = D.phase;
+    D.phase = 'idle';
+    D.next = G.run + 18;
+    entities.cancelDelivery();
+    for (let i = entities.drops.length - 1; i >= 0; i--) entities.removeDrop(i);
+    ui.delivery(null);
+    if (!silent && was === 'carry') {
+      audio.play('missed');
+      ui.attackResult(`${why} Parcel lost`, false, 'deliver');
+    }
+  }
+  function updateDelivery(dt) {
+    const D = G.deliv;
+    if (D.phase === 'idle') {
+      if (G.run < D.next || busy() || (G.opening && G.run < 34)) return;
+      D.phase = 'parcel';
+      D.seen = false;
+      entities.requestParcel(G.d + 180);
+      D.dropS = G.d + 180; // where it should appear; it expires if it never does
+      return;
+    }
+    if (D.phase === 'parcel') {
+      const q = entities.parcels[0];
+      if (q) {
+        if (!D.seen && q.s - G.d < 150) {
+          D.seen = true;
+          ui.attackResult('Parcel ahead! Grab it', true, 'deliver');
+          audio.play('drone');
+        }
+        ui.delivery({ phase: 'parcel', dist: q.s - G.d, lane: q.lane });
+      } else if (G.d > D.dropS + 260) {
+        D.phase = 'idle'; // missed it or it never fitted: try again soon
+        D.next = G.run + 20;
+        ui.delivery(null);
+      }
+      return;
+    }
+    // carrying
+    const dr = entities.drops[0];
+    if (dr && D.dropS !== dr.s) {
+      D.t += Math.max(0, dr.s - D.plan) / Math.max(1, G.speed); // it landed further on: more time
+      D.dropS = D.plan = dr.s;
+    }
+    D.t -= dt;
+    if (D.t <= 0) return deliveryFail('Too slow!');
+    ui.delivery({ phase: 'carry', dist: D.dropS - G.d, t: D.t, frac: D.t / D.max, lane: dr ? dr.lane : -1, perfect: D.perfect });
+  }
+
+  /** Per-frame v6 rules (sim seconds): ability timers and visuals, combos, kite, delivery. */
+  const ON = new Set();
+  const COMBO_KINDS = ['magnet', 'x2', 'stomp', 'drone', 'shield'];
+  function updateV6(dt) {
+    const A = G.ab;
+    G.abCam = Math.max(0, G.abCam - dt);
+    G.stompCd = Math.max(0, G.stompCd - dt);
+    if (A.on > 0) {
+      A.on = Math.max(0, A.on - dt);
+      if (A.id === 'mina' && (A.path -= dt) <= 0) {
+        A.path = 0.15; // shortcut: the path is recomputed a few times a second, not every frame
+        entities.setPath(T.safePath(entities.obstacles, G.d, P.lane, 90));
+      }
+      if (A.on <= 0) endAbility();
+      ui.abilityActive(A.on / A.max);
+    } else ui.ability(A.charge / A.need, A.full);
+    // kite: held until a jump; gliding until its time runs out (then a safe landing)
+    if (P.kiteHeld > 0) P.kiteHeld = Math.max(0, P.kiteHeld - dt);
+    if (P.glide > 0) {
+      P.glide -= dt;
+      if (P.glide <= 0) endGlide(dt);
+    }
+    // power-up combos: named bonus while both are live
+    ON.clear();
+    for (const k of COMBO_KINDS) if (P.power[k] > 0) ON.add(k);
+    if (isHyper()) ON.add('hyper');
+    if (P.kiteHeld > 0 || P.glide > 0) ON.add('kite');
+    for (const c of C.POWER_COMBOS) {
+      const live = ON.has(c.a) && ON.has(c.b);
+      if (live && !G.comboLive.has(c.id)) {
+        G.comboLive.add(c.id);
+        G.stats.pcombos++;
+        ui.powerCombo(c.name, c.sub, POWER_COLORS[c.a], POWER_COLORS[c.b]);
+        audio.play('pcombo');
+        vibrate([15, 15, 15]);
+      } else if (!live) G.comboLive.delete(c.id);
+    }
+    updateDelivery(dt);
   }
 
   // ---------- camera ----------
@@ -1526,7 +2030,8 @@ async function boot() {
       tgtLook.set(P.x * 0.6, 1.3 + Math.max(0, P.floor), 1.8);
     } else {
       const floor = Math.max(0, P.floor);
-      const lift = floor * 0.75 + Math.max(0, P.y - floor) * 0.2;
+      // v6: on a cable or a glide the camera rises above the rider, so the cable reads as a line ahead
+      const lift = floor * 0.75 + Math.max(0, P.y - floor) * (P.zip || P.glide > 0 ? 0.75 : 0.2);
       // While Clank is close the camera climbs and backs off and looks down more steeply, so
       // his roof and steam sit below the runner on screen (plus he fades if he still overlaps).
       const dg = chase.mode === 'intro' ? 1 : Math.max(chase.danger(), chase.gap < 6 ? 0.6 : 0);
@@ -1542,6 +2047,13 @@ async function boot() {
         tgtPos.z -= w * 1.2;
         tgtLook.x -= w * 1.2;
       }
+      if (G.abCam > 0) {
+        // v6 ability moment: the camera pulls up and back for a beat, then settles
+        const w = Math.sin((1 - G.abCam / 0.8) * Math.PI);
+        tgtPos.y += w * 1.3;
+        tgtPos.z += w * 1.8;
+        tgtPos.x -= w * 0.8;
+      }
       if (G.introT > 0) {
         // Run start: begin beside the courier with Clank looming behind, then swing to the chase view.
         const u = G.introT / INTRO_CAM;
@@ -1555,7 +2067,7 @@ async function boot() {
     camPos.lerp(tgtPos, k);
     camLook.lerp(tgtLook, k);
     // FOV widens with speed and kicks out during Hyper Dash / Head Start; a crash punches in
-    const boost = G.mode === 'playing' ? (isHyper() ? 1 : 0) : 0;
+    const boost = G.mode === 'playing' ? (isHyper() || abOn('rio') ? 1 : P.zip || P.glide > 0 ? 0.5 : 0) : 0;
     camFx.fovK += (boost - camFx.fovK) * (1 - Math.exp(-dt * (boost ? 5 : 2.5)));
     camFx.punch = Math.max(0, camFx.punch - dt * 3.2);
     const speedK = G.mode === 'playing' ? Math.min(1, G.speed / 46) : 0;
@@ -1586,7 +2098,7 @@ async function boot() {
     time: 0, running: false, speed: 0, x: 0, y: 0, floor: 0, grounded: true, vy: 0,
     rolling: false, laneVel: 0, facing: Math.PI, spring: false, shield: false, hyper: false, invuln: 0, spinY: 0,
   };
-  const powerFracs = { magnet: 0, spring: 0, shield: 0, x2: 0, hyper: 0, scooter: 0 };
+  const powerFracs = { magnet: 0, spring: 0, shield: 0, x2: 0, hyper: 0, zip: 0, kite: 0, stomp: 0, drone: 0, scooter: 0 };
   const rivalFrame = { x: 0, z: 0, speed: 0, time: 0 };
 
   // ---------- v5: Clank's attacks ----------
@@ -1595,7 +2107,9 @@ async function boot() {
   function planNext(minAhead) {
     const st = T.stageAt(G.d);
     const avoid = [...T.pieceWindows(st, F().speed), ...T.pieceWindows(st + 1, F().speed)];
-    const plan = planAttack({ d: G.d, stage: st, rnd: attackRnd, speedMul: F().speed, avoid, minAhead });
+    // v6: never on the final approach to a drop-off door; a bit more often while you carry a parcel
+    if (G.deliv.phase === 'carry') avoid.push({ id: 'drop', from: G.deliv.dropS - 140, to: G.deliv.dropS + 40 });
+    const plan = planAttack({ d: G.d, stage: st, rnd: attackRnd, speedMul: F().speed, avoid, minAhead, often: G.deliv.phase === 'carry' });
     setPlan(plan);
   }
   function setPlan(plan) {
@@ -1617,6 +2131,7 @@ async function boot() {
   function shookClank() {
     const bonus = ATTACK.BONUS(G.stage);
     G.cells += bonus;
+    addCharge(C.CHARGE.shook);
     G.stats.shook++;
     trick('near');
     trick('near');
@@ -1637,7 +2152,7 @@ async function boot() {
     A.t += dt;
     if (A.phase === 'idle') {
       if (!warnStarts(p, G.d, G.speed)) return;
-      if (isHyper() || P.scooter > 0 || chase.pushed || chase.mode !== 'away') {
+      if (flying() || P.scooter > 0 || chase.pushed || chase.mode !== 'away' || abOn('oskar') || abOn('rio')) {
         // he cannot get at you right now: try again further on
         G.attack.plan = null;
         return;
@@ -1808,10 +2323,11 @@ async function boot() {
       }
       if (hyper && !G.wasHyper) pushClank();
       G.wasHyper = hyper;
-      const v = G.speed * (hyper ? HYPER_MUL : 1);
+      const v = G.speed * (hyper ? HYPER_MUL : abOn('rio') ? C.RUSH_MUL : 1);
       const n = Math.ceil(dt / SUBSTEP - 1e-9);
       for (let i = 0; i < n && G.mode === 'playing'; i++) step(dt / n, v, hyper);
-      for (const k in P.power) P.power[k] = Math.max(0, P.power[k] - dt);
+      for (const k in P.power) if (k !== 'zip') P.power[k] = Math.max(0, P.power[k] - dt);
+      updateV6(dt);
       G.invulnT = Math.max(0, G.invulnT - dt);
       G.introT = Math.max(0, G.introT - dt);
       if (G.bannerT > 0 && (G.bannerT -= dt) <= 0) ui.banner(G.stage, T.stageName(G.stage), T.themeOf(G.stage));
@@ -1872,12 +2388,14 @@ async function boot() {
       }
       // music: speed raises the intensity layer; an attack maxes it out
       const A = G.attack;
-      audio.setIntensity(A.phase === 'warn' || chase.surging ? 1 : Math.min(0.9, (G.speed - 18) / 26));
+      audio.setIntensity(A.phase === 'warn' || chase.surging ? 1 : G.ab.on > 0 ? 0.95 : Math.min(0.9, (G.speed - 18) / 26));
       for (const k in P.power) powerFracs[k] = P.power[k] > 0 ? P.power[k] / P.powerMax[k] : 0;
       powerFracs.scooter = P.scooter / C.SCOOTER_TIME;
       if (G.d < G.dashTo) powerFracs.hyper = Math.max(powerFracs.hyper, (G.dashTo - G.d) / C.HEADSTART_M);
+      powerFracs.zip = P.zip ? Math.max(0, (P.zip.s1 - G.d) / (P.zip.s1 - P.zip.s0)) : 0;
+      powerFracs.kite = P.glide > 0 ? P.glide / P.powerMax.kite : P.kiteHeld > 0 ? 1 : 0;
       ui.hud(G.score, G.cells, G.gems, `x${fmtMult(G.mult * x2())}`);
-      ui.powers(powerFracs, HUD_COLORS);
+      ui.powers(powerFracs, HUD_COLORS, P.kiteHeld > 0);
       ui.stage(G.stage, (G.d - T.stageStart(G.stage)) / T.STAGE_LEN, T.stageName(G.stage));
     } else if (G.mode === 'dying') {
       G.dyingT += dt;
@@ -1910,6 +2428,12 @@ async function boot() {
       hyper: G.mode === 'playing' && isHyper(),
       invuln: G.invulnT,
       ride: P.scooter > 0,
+      parcel: G.deliv.phase === 'carry' && G.mode !== 'menu',
+      kite: P.glide > 0 ? 'glide' : P.kiteHeld > 0 && G.mode === 'playing' ? 'held' : '',
+      zip: !!P.zip,
+      drone: P.power.drone > 0 && G.mode === 'playing',
+      droneX: T.laneX(P.lane === 1 ? (Math.sin(G.time * 1.3) > 0 ? 0 : 2) : 1),
+      aura: G.ab.on > 0 && G.mode === 'playing' ? G.ab.color : '',
     });
     hero.update(dt || realDt * 0.15, heroFrame);
     if (rival.visible) {
@@ -1947,7 +2471,7 @@ async function boot() {
     clank.setFade(clankFade);
     // particles: running dust, the slide trail, rain splashes, steam vents, speed lines
     const playing = G.mode === 'playing';
-    if (playing && P.grounded && P.rollT <= 0 && !isHyper()) fx.dust(dt, P.x, Math.max(0, P.floor), G.speed * (P.scooter > 0 ? 0.12 : 0.25), DUST[T.themeOf(G.stage)]);
+    if (playing && P.grounded && P.rollT <= 0 && !flying()) fx.dust(dt, P.x, Math.max(0, P.floor), G.speed * (P.scooter > 0 ? 0.12 : 0.25), DUST[T.themeOf(G.stage)]);
     if (playing && P.grounded && P.rollT > 0) fx.slide(dt, P.x, Math.max(0, P.floor), DUST[T.themeOf(G.stage)]);
     if (world.raining && !menu) fx.rain(dt, camera.position.x);
     if (world.theme === 0) fx.steam(dt, world.vents, G.d);
@@ -1979,6 +2503,11 @@ async function boot() {
       G.slowT -= dt;
       sim = dt * (G.slowT > SLOW_T * 0.3 ? SLOW_K : SLOW_K + (1 - SLOW_K) * (1 - G.slowT / (SLOW_T * 0.3)));
     }
+    // v6 Juno's Slipstream: the world at half speed (the timer runs on real seconds)
+    if (G.mode === 'playing' && abOn('juno')) {
+      sim *= 0.5;
+      G.ab.on = Math.max(1e-4, G.ab.on - dt + sim); // update() takes sim seconds off (total = real seconds) and ends it
+    }
     update(sim, dt);
     renderer.info.reset(); // count every pass of the frame (scene + post), not just the last
     render();
@@ -1998,13 +2527,16 @@ async function boot() {
 
   // ---------- wiring ----------
   createInput(renderer.domElement, onAction, () => F().swipe);
-  for (const ev of ['touchend', 'click', 'keydown']) window.addEventListener(ev, () => audio.unlock(), { passive: true });
+  // v6: wake audio on the very first touch, and again whenever the app comes back to the front
+  for (const ev of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) window.addEventListener(ev, () => audio.unlock(), { passive: true });
+  window.addEventListener('pageshow', () => audio.unlock());
+  window.addEventListener('focus', () => G.mode !== 'paused' && audio.unlock());
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       pause();
       audio.suspend();
-    } else if (G.mode === 'menu') audio.unlock();
+    } else if (G.mode !== 'paused') audio.unlock(); // menus, results: sound back on at once (a paused run wakes it on resume)
   });
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault(); // allow three.js to restore the context
@@ -2013,6 +2545,7 @@ async function boot() {
 
   // Host hooks for the Android shell (MainActivity) and tests.
   window.__pause = () => pause();
+  window.__resume = () => G.mode !== 'paused' && audio.unlock(); // MainActivity.onResume
   /** Back button: close sheet -> pause -> leave run/results -> home tab -> exit. */
   window.__onBack = () => {
     if (ui.sheet) {
@@ -2060,6 +2593,12 @@ async function boot() {
     ghostDone: G.ghostDone, opening: G.opening, meter: Math.round(chase.meter() * 100) / 100, surging: chase.surging,
     ahead: entities.obstacles.map((o) => ({ k: o.kind, a: Math.round(o.s - G.d), l: o.lane })),
     letters: entities.letters.map((l) => ({ ch: l.ch, a: Math.round(l.s - G.d), l: l.lane })),
+    // v6
+    ability: G.ab.id, abCharge: Math.round((G.ab.charge / G.ab.need) * 100) / 100, abFull: G.ab.full, abOn: Math.round(G.ab.on * 100) / 100, barge: G.ab.barge,
+    zip: !!P.zip, glide: P.glide > 0, kite: P.kiteHeld > 0, stomp: P.power.stomp > 0, drone: P.power.drone > 0, combos: [...G.comboLive],
+    deliv: G.deliv.phase, delivDist: Math.round(G.deliv.dropS - G.d), delivT: Math.round(G.deliv.t * 10) / 10, deliveries: G.stats.deliveries || 0,
+    parcels: entities.parcels.map((q) => ({ a: Math.round(q.s - G.d), l: q.lane })), drops: entities.drops.map((q) => ({ a: Math.round(q.s - G.d), l: q.lane })),
+    powersAhead: entities.powers.map((q) => ({ k: q.kind, a: Math.round(q.s - G.d), l: q.lane })), zips: entities.zips.map((z) => ({ l: z.lane, a: Math.round(z.s0 - G.d), b: Math.round(z.s1 - G.d) })),
   });
   // Test hooks for the screenshot script only (?debug=1); the APK never passes it.
   if (debug) {
@@ -2067,6 +2606,21 @@ async function boot() {
       stumble: () => G.mode === 'playing' && stumble(true), // bypasses god/invulnerability so Clank can be filmed
       trick: (n = 1) => {
         for (let i = 0; i < n; i++) trick('jump');
+      },
+      path: () => entities.debugPath(),
+      /** v6 perf probe: visible drawables grouped by geometry type (screens only). */
+      drawables: () => {
+        const out = {};
+        const walk = (o) => {
+          if (!o.visible) return;
+          if (o.isMesh || o.isPoints || o.isLine) {
+            const k = `${o.geometry.type}${o.isInstancedMesh ? '[i]' : ''}${o.material?.side === 1 ? '(ink)' : ''}`;
+            out[k] = (out[k] || 0) + 1;
+          }
+          for (const c of o.children) walk(c);
+        };
+        walk(scene);
+        return out;
       },
       /** Draw calls / triangles of the last frame (for the perf log). */
       info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
@@ -2085,6 +2639,52 @@ async function boot() {
         G.lastClose = -9;
         nearMiss('dodge');
         if (hold) G.slowT = hold;
+        return true;
+      },
+      // ---------- v6 (screens only) ----------
+      /** Fill the ability meter now. */
+      charge: () => {
+        G.ab.charge = 0;
+        G.ab.full = false;
+        addCharge(G.ab.need);
+        return G.ab.full;
+      },
+      ability: () => activateAbility(),
+      /** Give a power-up as if it was picked up (zip: hangs a cable over your lane, landing cleared). */
+      power: (kind) => {
+        if (G.mode !== 'playing') return false;
+        if (kind === 'zip') {
+          const s0 = G.d + 1;
+          const s1 = s0 + T.ZIP_SECS * G.speed;
+          entities.addZip(P.lane, s0, s1);
+          const land = T.zipLanding(s1, G.speed);
+          entities.clearAhead(land[0], land[1]);
+          entities.quiet(land[0], land[1]);
+          startZip({ lane: P.lane });
+          return true;
+        }
+        givePower(kind);
+        return true;
+      },
+      /** Drop a delivery parcel `ahead` m in front of you (lane cleared). */
+      parcel: (ahead = 40) => {
+        if (G.mode !== 'playing') return false;
+        const s0 = G.d + ahead;
+        entities.clearAhead(s0 - 8, s0 + 8);
+        entities.parcels.push({ lane: P.lane, s: s0, y: 1.05, mesh: entities.debugMesh('delivery') });
+        G.deliv.phase = 'parcel';
+        G.deliv.dropS = s0;
+        return true;
+      },
+      /** Bring the drop-off door `ahead` m in front of you, in your lane. */
+      door: (ahead = 45) => {
+        if (G.deliv.phase !== 'carry') return false;
+        for (let i = entities.drops.length - 1; i >= 0; i--) entities.removeDrop(i);
+        entities.cancelDelivery();
+        const s0 = G.d + ahead;
+        entities.clearAhead(s0 - 30, s0 + 6);
+        entities.drops.push({ lane: P.lane, s: s0, mesh: entities.debugMesh('door'), done: false });
+        G.deliv.plan = G.deliv.dropS = s0;
         return true;
       },
       /** A real crash even with ?god=1, for the hit-stop shot; `hold` stretches the freeze. */
@@ -2110,7 +2710,7 @@ async function boot() {
   world.setTheme(0, true);
   world.reset(0);
   audio.song(0, 'menu');
-  if (save.migrated) ui.toast({ ic: 'check', tone: 'good', title: 'Welcome to Volt Dash 5.0', sub: save.migrated === 'v1' ? 'Your best score and Sparks came with you.' : 'Your crew, Sparks and upgrades came with you. New: the Route Pass.' });
+  if (save.migrated) ui.toast({ ic: 'check', tone: 'good', title: 'Welcome to Volt Dash 6.0', sub: save.migrated === 'v1' ? 'Your best score and Sparks came with you.' : 'Everything came with you. New: courier abilities, five pickups and delivery jobs.' });
   hero.setSkin(C.SKINS[S().skins.sel]);
   ui.show('menu');
   setTab('home');

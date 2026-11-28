@@ -14,6 +14,7 @@ export const ATTACK = {
   SURGE_TIME: 4,
   CRATE_LEAD: 1.6, // the crate lands this many seconds of running ahead of you
   REACT: 0.35, // human reaction time the survivability check allows for
+  CARRY: 0.72, // v6: interval scale while carrying a delivery
   BONUS: (stage) => 30 + 10 * Math.min(stage, 10), // "Shook Clank!" Sparks
 };
 /** @typedef {'sweep'|'smash'|'surge'} AttackKind */
@@ -35,13 +36,14 @@ export const attackKinds = (stage) => (stage <= 1 ? ['sweep', 'smash'] : ['sweep
  * Plan the next attack so its hit lands at least `minAhead` metres down the road (the
  * generator works ~165 m ahead, so the quiet stretch is requested before those rows exist).
  * @param {{d: number, stage: number, rnd: () => number, speedMul?: number, avoid?: {from: number, to: number}[],
- *   kind?: AttackKind, sHit?: number, gentle?: boolean, minAhead?: number}} o
+ *   kind?: AttackKind, sHit?: number, gentle?: boolean, minAhead?: number, often?: boolean}} o
  * @returns {AttackPlan}
  */
 export function planAttack(o) {
-  const { d, stage, rnd, speedMul = 1, avoid = [], gentle = false, minAhead = 320 } = o;
+  const { d, stage, rnd, speedMul = 1, avoid = [], gentle = false, minAhead = 320, often = false } = o;
   const cap = stageCap(stage) * speedMul;
-  let sHit = o.sHit ?? Math.max(d + minAhead, d + attackInterval(stage, rnd()) * cap * 0.85);
+  // v6: while a parcel is on your back he attacks a bit more often (CARRY x the interval)
+  let sHit = o.sHit ?? Math.max(d + minAhead, d + attackInterval(stage, rnd()) * (often ? ATTACK.CARRY : 1) * cap * 0.85);
   // never inside a set piece: slide past it
   for (let i = 0; i < 4; i++) {
     const hit = avoid.find((w) => sHit > w.from - 2 * cap && sHit < w.to + cap);

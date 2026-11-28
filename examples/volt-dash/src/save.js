@@ -33,7 +33,8 @@ export function defaults() {
     level: 1,
     xp: 0,
     /** quality: 'low' | 'medium' | 'high', or '' until the first boot auto-detects it */
-    settings: { sound: true, music: true, vibe: true, quality: '' },
+    /** v6: sfxVol / musicVol are the Settings sliders, 0..100 (80 by default and for migrated saves). */
+    settings: { sound: true, music: true, vibe: true, quality: '', sfxVol: 80, musicVol: 80 },
     upgrades: Object.fromEntries(Object.keys(UPGRADES).map((k) => [k, 1])),
     items: Object.fromEntries(Object.keys(ITEMS).map((k) => [k, 0])),
     /** character id -> level (owned when present) */
@@ -89,6 +90,8 @@ export function sanitize(raw) {
       music: bool(st.music, true),
       vibe: bool(st.vibe, true),
       quality: normQuality(st.quality),
+      sfxVol: int(st.sfxVol, 0, 100, 80),
+      musicVol: int(st.musicVol, 0, 100, 80),
     },
     tutorialDone: bool(r.tutorialDone, false),
     runs: int(r.runs, 0, BIG, 0),

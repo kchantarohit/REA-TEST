@@ -4,6 +4,12 @@
 // faces the camera on menus. The collision box is the same for every character.
 import {
   AdditiveBlending,
+  BoxGeometry,
+  Color,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Shape,
+  TorusGeometry,
   ConeGeometry,
   Group,
   Mesh,
@@ -15,7 +21,9 @@ import { LANE_TIME, LANE_W } from './track.js';
 import { buildModel as buildPrimitive } from './characters.js';
 import { buildCrewModel, crewLoaded } from './crew.js';
 import { buildScooter } from './vehicles.js';
-import { blobTexture } from './textures.js';
+import { blobTexture, parcelTexture } from './textures.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { addInk, glow, toonMaterial } from './toon.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -35,7 +43,10 @@ export function buildModel(id) {
 /**
  * @typedef {{time: number, running: boolean, speed: number, x: number, y: number, floor: number,
  *   grounded: boolean, vy: number, rolling: boolean, laneVel: number, facing: number,
- *   spring: boolean, shield: boolean, hyper: boolean, invuln: number, spinY?: number, ride?: boolean}} HeroFrame
+ *   spring: boolean, shield: boolean, hyper: boolean, invuln: number, spinY?: number, ride?: boolean,
+ *   parcel?: boolean, kite?: ''|'held'|'glide', zip?: boolean, drone?: boolean, droneX?: number, aura?: string}} HeroFrame
+ *   v6: parcel on the back (delivery), kite on the back or open overhead, zip pulley, the drone
+ *   companion (it flies at droneX), and an ability aura colour ('' = none).
  */
 
 export function createHero(scene) {
@@ -96,6 +107,52 @@ export function createHero(scene) {
   scooter.group.visible = false;
   spin.add(scooter.group);
   const wreck = { t: 1, vx: 0 }; // a broken scooter tumbling away
+
+  // ---------- v6 gear ----------
+  const gear = new Group();
+  tilt.add(gear);
+  const parcel = new Mesh(new RoundedBoxGeometry(0.46, 0.36, 0.32, 2, 0.04), toonMaterial({ map: parcelTexture('#ffc46b'), emissive: '#5a3008', emissiveIntensity: 0.4 }));
+  parcel.position.set(0, 1.3, 0.3);
+  addInk(parcel);
+  const ks = new Shape();
+  ks.moveTo(0, 0.7);
+  ks.lineTo(0.5, 0.05);
+  ks.lineTo(0, -0.6);
+  ks.lineTo(-0.5, 0.05);
+  ks.closePath();
+  const kiteMat = toonMaterial({ color: '#7dffcf', emissive: '#1f7a5c', emissiveIntensity: 0.5 });
+  const kite = new Mesh(new ExtrudeGeometry(ks, { depth: 0.05, bevelEnabled: false }), kiteMat);
+  kite.add(new Mesh(new BoxGeometry(0.06, 1.25, 0.03).translate(0, 0.05, 0.05), toonMaterial({ color: '#26122f' })));
+  addInk(kite);
+  const pulley = new Mesh(mergeBox(), glow('#3ee6f0'));
+  gear.add(parcel, kite, pulley);
+  function mergeBox() {
+    // a pulley wheel plus the strap down to the hands
+    const g = new TorusGeometry(0.16, 0.05, 6, 14);
+    return g;
+  }
+  const strap = new Mesh(new CylinderGeometry(0.025, 0.025, 0.5, 5).translate(0, -0.25, 0), toonMaterial({ color: '#26122f' }));
+  pulley.add(strap);
+  // the Buddy Drone flies beside the courier, over the other lanes
+  const drone = new Group();
+  const dMat = toonMaterial({ color: '#c8ff4a', emissive: '#4a6a00', emissiveIntensity: 0.5 });
+  const dBody = new Mesh(new CylinderGeometry(0.22, 0.28, 0.14, 12), dMat);
+  addInk(dBody);
+  drone.add(dBody);
+  const rotors = [];
+  for (const [x, z] of [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]) {
+    const r = new Mesh(new TorusGeometry(0.14, 0.03, 5, 12).rotateX(Math.PI / 2), dMat);
+    r.position.set(x, 0.06, z);
+    drone.add(r);
+    rotors.push(r);
+  }
+  const eye = new Mesh(new SphereGeometry(0.07, 8, 6), glow('#ffffff'));
+  eye.position.set(0, -0.02, -0.26);
+  drone.add(eye);
+  drone.visible = false;
+  scene.add(drone);
+  const droneP = { x: 0 };
+  const _aura = new Color();
 
   const st = { flipT: 1, landK: 0, jumpK: 0, stumbleK: 0, rollK: 0, lean: 0, yaw: 0, bob: 0, crashK: 0, crashed: false, caught: false, facing: Math.PI, blink: 2, popK: 0, tumbleT: 1 };
   const ctx = { lean: 0, crashed: false, eyesOpen: true, time: 0, running: false, speed: 0, vy: 0, grounded: true, rolling: false, ride: false, caught: false, laneVel: 0 };
@@ -234,8 +291,32 @@ export function createHero(scene) {
       shield.visible = s.shield;
       shield.scale.setScalar(1 + Math.sin(s.time * 6) * 0.03);
       shieldMat.opacity = 0.2 + 0.08 * Math.sin(s.time * 9);
-      trail.visible = s.hyper;
-      trailMat.opacity = 0.25 + 0.1 * Math.sin(s.time * 30);
+      trail.visible = s.hyper || !!s.aura;
+      trailMat.color.copy(_aura.set(s.aura || '#b36bff'));
+      auraMat.color.copy(_aura);
+      trailMat.opacity = (s.aura && !s.hyper ? 0.14 : 0.25) + (s.aura && !s.hyper ? 0.05 : 0.1) * Math.sin(s.time * 30);
+      auraMat.opacity = s.aura && !s.hyper ? 0.07 : 0.16; // an ability tints the courier, never hides them
+      // v6 gear
+      parcel.visible = !!s.parcel;
+      kite.visible = !!s.kite;
+      if (s.kite === 'glide') {
+        kite.position.set(0, 2.55, 0.25);
+        kite.rotation.set(-1.05, 0, Math.sin(s.time * 3) * 0.08); // a canopy over the head: reads as a kite, never hides the road
+        kite.scale.setScalar(1.15);
+      } else {
+        kite.position.set(0, 1.35, 0.42);
+        kite.rotation.set(0.25, 0, 0);
+        kite.scale.setScalar(0.8);
+      }
+      pulley.visible = !!s.zip;
+      pulley.position.set(0, 1.85, 0);
+      drone.visible = !!s.drone;
+      if (s.drone) {
+        droneP.x += ((s.droneX ?? s.x) - droneP.x) * k(5);
+        drone.position.set(droneP.x, 1.7 + Math.max(0, s.floor) + Math.sin(s.time * 5) * 0.12, -1.2);
+        drone.rotation.z = (s.x - droneP.x) * 0.08;
+        for (const r of rotors) r.rotation.y += dt * 40;
+      } else droneP.x = s.x;
       aura.scale.setScalar(1 + 0.08 * Math.sin(s.time * 20));
       root.visible = !(s.invuln > 0 && !s.hyper && Math.floor(s.time * 14) % 2 === 0);
 

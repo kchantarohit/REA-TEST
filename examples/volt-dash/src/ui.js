@@ -2,7 +2,7 @@
 // rendered here from catalog data. Every interactive element carries data-act (+ data-arg)
 // and one delegated click handler forwards it to main.js as h.act(act, arg, element).
 import {
-  CHARACTERS, DAILY, ITEMS, MAX_CHAR_LEVEL, MAX_UPGRADE, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, charById, charUpgradeCost,
+  ABILITIES, ABILITY_LEVELS, ABILITY_NEED, abilityCost, abilityDur, CHARACTERS, DAILY, ITEMS, MAX_CHAR_LEVEL, MAX_UPGRADE, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, charById, charUpgradeCost,
   upgradeCost, xpForLevel,
 } from './catalog.js';
 import { FEEL } from './feel.js';
@@ -20,7 +20,7 @@ const prizeHtml = (p) =>
   p.cells ? `${icon('cell')}<b>${fmt(p.cells)}</b>` : p.gems ? `${icon('gem')}<b>${p.gems}</b>` : `${icon(p.item)}<b>${ITEMS[p.item]?.name || ''}</b>`;
 /** Sticker colours (tile backgrounds) per upgrade / supply. */
 const TILE = {
-  magnet: '#ff8aa6', spring: '#7ff0b0', shield: '#7fe3ff', x2: '#ffd36b', hyper: '#c9a8ff',
+  magnet: '#ff8aa6', spring: '#7ff0b0', shield: '#7fe3ff', x2: '#ffd36b', hyper: '#c9a8ff', zip: '#8ff3f7', kite: '#a8ffe0', stomp: '#ffb98a', drone: '#dcff8a',
   headstart: '#c9a8ff', revive: '#ff8aa6', booster: '#ffd36b', scooter: '#7fe3ff', mystery: '#f5b98a',
 };
 const GFX_NOTE = { low: 'Fastest. No outlines or glow', medium: 'Outlines and particles', high: 'Adds glow and colour grading' };
@@ -64,7 +64,14 @@ const STAT_ROWS = [
   ['clank', 'Clank attacks shaken off', (s) => s.shook],
   ['pass', 'Set pieces cleared', (s) => s.pieces],
   ['rival', 'Races won against Vex', (s) => s.rivals],
+  ['deliver', 'Parcels delivered', (s) => comma(s.deliveries)],
+  ['check', 'Perfect deliveries', (s) => comma(s.perfect)],
+  ['abRio', 'Abilities used', (s) => comma(s.abilities)],
+  ['combo', 'Power-up combos', (s) => comma(s.pcombos)],
 ];
+const AB_IC = { rio: 'abRio', mina: 'abMina', tomas: 'abTomas', esme: 'abEsme', noor: 'abNoor', oskar: 'abOskar', juno: 'abJuno' };
+/** What the duration track buys, per ability (Tomas: bursts, Esme: reach). */
+const abStat = (id, l) => (id === 'tomas' ? `${abilityDur(id, l)}` : id === 'esme' ? `${abilityDur(id, l)} m` : `${abilityDur(id, l)} s`);
 
 /** A tiny portrait of a courier for the profile badge (skin, hair style and outfit colours). */
 export function avatarSvg(c, outfit) {
@@ -105,6 +112,8 @@ export function createUI(h) {
     letters: $('letters'), vignette: $('vignette'), warn: $('warn-slot'),
     count: $('countdown'), chain: $('chain'), chainN: $('chain-n'), meter: $('clank-meter'), surge: $('surge-glow'),
     race: $('race'), raceTxt: $('race-txt'), raceVex: $('race-vex'), raceYou: $('race-you'),
+    abBtn: $('btn-ability'), abIc: $('ab-ic'), abName: $('ab-name'), deliv: $('deliv'), delivTxt: $('deliv-txt'), delivT: $('deliv-t'), delivLanes: $('deliv-lanes'),
+    fxSlot: $('fx-slot'), tint: $('ab-tint'),
   };
   const fillIcons = (root) => root.querySelectorAll('[data-icon]').forEach((n) => (n.innerHTML = ICONS[n.dataset.icon] || ''));
   fillIcons(document);
@@ -126,6 +135,7 @@ export function createUI(h) {
   document.querySelectorAll('[data-shop-tab]').forEach((n) => wire(`[data-shop-tab="${n.dataset.shopTab}"]`, 'shop-tab', n.dataset.shopTab));
   document.querySelectorAll('[data-trophy-tab]').forEach((n) => wire(`[data-trophy-tab="${n.dataset.trophyTab}"]`, 'trophy-tab', n.dataset.trophyTab));
   wire('#btn-pause', 'pause');
+  wire('#btn-ability', 'ability');
   wire('#btn-resume', 'resume');
   wire('[data-open="settings"]', 'settings');
   wire('#btn-quit', 'quit');
@@ -140,8 +150,9 @@ export function createUI(h) {
   // Feel panel sliders report every move (input), not just clicks
   document.addEventListener('input', (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    if (!t.dataset || !t.dataset.feel) return;
-    h.act('feel', t.dataset.feel, t);
+    if (!t || !t.dataset) return;
+    if (t.dataset.vol) h.act('vol', t.dataset.vol, t);
+    if (t.dataset.feel) h.act('feel', t.dataset.feel, t);
   });
   document.addEventListener('click', (e) => {
     const t = /** @type {HTMLElement} */ (e.target).closest('[data-act]');
@@ -165,7 +176,7 @@ export function createUI(h) {
   let tab = 'home';
   let sheet = null;
   let reviveTimer = 0;
-  const shown = { score: -1, cells: -1, gems: -1, mult: '', stage: 0, combo: -1, danger: -1, chain: -1, meter: -1, meterCls: '', race: '' };
+  const shown = { score: -1, cells: -1, gems: -1, mult: '', stage: 0, combo: -1, danger: -1, chain: -1, meter: -1, meterCls: '', race: '', ab: -1, abFull: false, abOn: false, deliv: '', delivT: '', delivLane: -2, tint: '' };
   const pw = {};
 
   function setTab(name) {
@@ -235,6 +246,29 @@ export function createUI(h) {
           <div class="rc-body"><h3>${u.name}</h3><p>${u.desc}</p><div class="ticks" aria-label="Level ${lvl} of ${MAX_UPGRADE}">${ticks}</div><div class="stat-line">${icon('timer')}${stat}</div></div>
           <div class="rc-act">${btn}</div></div>`;
       }).join('');
+    } else if (v.shopTab === 'abilities') {
+      list.innerHTML = CHARACTERS.map((c) => {
+        const a = ABILITIES[c.id];
+        const own = !!S.chars[c.id];
+        const lv = S.abil[c.id];
+        const track = (key, label, act, stat) => {
+          const l = lv[key];
+          const cost = abilityCost(l);
+          const ticks = Array.from({ length: ABILITY_LEVELS }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
+          const btn = !own
+            ? ''
+            : cost == null
+              ? '<span class="maxed">Maxed</span>'
+              : `<button class="btn sm ${cost > S.cells ? 'poor' : 'buy'}" data-act="${act}" data-arg="${c.id}" aria-label="Train ${esc(a.name)} ${label} for ${cost} Sparks">${priceHtml({ cells: cost })}</button>`;
+          return `<div class="ab-track"><span class="ab-lbl">${label}</span><div class="ticks" aria-label="${label} level ${l} of ${ABILITY_LEVELS}">${ticks}</div><span class="stat-line">${stat(l)}${cost != null ? ` ${icon('go', 'ic to')}<span class="to">${stat(l + 1)}</span>` : ''}</span>${btn}</div>`;
+        };
+        return `<div class="label ab-card ${own ? '' : 'locked'}" style="--ac:${a.color}">
+          <div class="ab-head"><div class="tile" style="--c:${a.color}">${icon(AB_IC[c.id])}</div>
+          <div class="rc-body"><h3>${esc(a.name)} <small>${esc(c.name.split(' ')[0])}</small></h3><p>${esc(a.desc)}</p></div></div>
+          ${track('dur', c.id === 'tomas' ? 'Bursts' : c.id === 'esme' ? 'Reach' : 'Duration', 'ab-up', (l) => abStat(c.id, l))}
+          ${track('rate', 'Charge', 'ab-rate', (l) => `${Math.round((100 * 100) / ABILITY_NEED[l - 1])}%`)}
+          ${own ? '' : `<p class="ab-lock">${icon('lock')}Hire ${esc(c.name.split(' ')[0])} to train this</p>`}</div>`;
+      }).join('');
     } else {
       list.innerHTML = Object.entries(ITEMS).map(([k, it]) => {
         const poor = (it.price.cells || 0) > S.cells || (it.price.gems || 0) > S.gems;
@@ -295,6 +329,9 @@ export function createUI(h) {
       <p class="char-role">${esc(c.role)}</p>
       <p class="char-bio">&ldquo;${esc(c.bio)}&rdquo;</p>
       <div class="char-perk">${icon('combo')}<div>${esc(c.perkText(shownLvl))}${next}</div></div>
+      <div class="char-ab" style="--ac:${ABILITIES[c.id].color}">${icon(AB_IC[c.id])}<div><b>${esc(ABILITIES[c.id].name)}</b> ${esc(ABILITIES[c.id].sub)}
+        <small>${c.id === 'tomas' ? 'Bursts' : c.id === 'esme' ? 'Reach' : 'Duration'} Lv ${S.abil[c.id].dur}/${ABILITY_LEVELS} &middot; Charge Lv ${S.abil[c.id].rate}/${ABILITY_LEVELS}</small></div>
+        <button class="btn sm ghost on-paper" data-act="shop" data-arg="abilities">Train</button></div>
       <div class="outfits"><span>Fits</span>${swatches}<span class="outfit-name">${esc(shownFit.name)}</span></div>
       <div class="char-actions">${actions}</div>`;
   }
@@ -349,7 +386,7 @@ export function createUI(h) {
     if (v.trophyTab === 'stats') {
       body.innerHTML = `<div class="label logbook">${STAT_ROWS.map(([ic, label, f]) => `<div class="log-row">${icon(ic)}${label}<b>${f(S.stats, S)}</b></div>`).join('')}</div>`;
     } else {
-      const ic = { runs: 'flag', meters: 'road', bestMeters: 'road', sparks: 'cell', jumps: 'jump', rolls: 'roll', bestCombo: 'combo', escapes: 'escape', caught: 'siren', scooters: 'scooter', words: 'word', stage: 'star', crew: 'chars' };
+      const ic = { runs: 'flag', meters: 'road', bestMeters: 'road', sparks: 'cell', jumps: 'jump', rolls: 'roll', bestCombo: 'combo', escapes: 'escape', caught: 'siren', scooters: 'scooter', words: 'word', stage: 'star', crew: 'chars', deliveries: 'deliver', perfect: 'deliver', abilities: 'abRio', pcombos: 'combo' };
       body.innerHTML = `<div class="ach-grid">${list.map((a) => `<div class="badge ${a.done ? 'done' : ''}"><span class="medal">${icon(ic[a.stat] || 'trophy')}</span>
         <h4>${esc(a.name)}</h4><p>${esc(a.desc)}</p><div class="bar"><i style="width:${((100 * a.progress) / a.target).toFixed(1)}%"></i></div>
         <div class="meta"><span class="num">${fmt(a.progress)}/${fmt(a.target)}</span><span class="reward">${icon('gem')}${a.gems}</span></div></div>`).join('')}</div>`;
@@ -373,13 +410,15 @@ export function createUI(h) {
     settings(S) {
       const st = S.settings;
       const row = (ic, label, key) => `<div class="set-row">${icon(ic)}<span class="lbl">${label}</span>${sw(st[key], 'set', key, label)}</div>`;
+      const vol = (k, label, val, off) => `<div class="feel-row vol-row ${off ? 'off' : ''}"><label for="vol-${k}">${label}</label><output id="vol-out-${k}">${val}%</output>
+        <input id="vol-${k}" type="range" min="0" max="100" step="5" value="${val}" data-vol="${k}" ${off ? 'disabled' : ''}></div>`;
       return `<div class="sheet">${sheetHead('Settings')}
-        ${row('sound', 'Sound effects', 'sound')}${row('music', 'Music', 'music')}${row('vibe', 'Vibration', 'vibe')}
+        ${row('sound', 'Sound effects', 'sound')}${vol('sfx', 'Effects volume', st.sfxVol, !st.sound)}${row('music', 'Music', 'music')}${vol('music', 'Music volume', st.musicVol, !st.music)}${row('vibe', 'Vibration', 'vibe')}
         <div class="set-row">${icon('quality')}<span class="lbl">Graphics<small class="sub">${GFX_NOTE[st.quality] || ''}</small></span><div class="seg three">
           ${['low', 'medium', 'high'].map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-act="quality" data-arg="${q}" aria-pressed="${st.quality === q}">${q === 'medium' ? 'Med' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
         <div class="set-row">${icon('star')}<span class="lbl">Credits<small class="sub">Who made what, and the licences</small></span><button class="btn sm ghost" data-act="credits">View</button></div>
         <div class="set-row" style="border:0">${icon('reset')}<span class="lbl">Progress</span><button class="btn sm danger" data-act="reset">Reset</button></div>
-        <button class="version" data-act="ver" aria-label="Volt Dash version 5.0">Volt Dash 5.0 &middot; plays offline</button></div>`;
+        <button class="version" data-act="ver" aria-label="Volt Dash version 6.0">Volt Dash 6.0 &middot; plays offline</button></div>`;
     },
     /** Hidden tuning panel (5 taps on the version label): values save on this phone only. */
     feel(S, v) {
@@ -549,6 +588,7 @@ export function createUI(h) {
     setTab,
     /** @param {'menu'|'hud'|'pause'|'revive'|'over'} mode */
     show(mode) {
+      document.body.classList.toggle('in-run', mode === 'hud');
       el.menu.hidden = mode !== 'menu';
       el.hud.hidden = !['hud', 'pause', 'revive'].includes(mode);
       el.pause.hidden = mode !== 'pause';
@@ -621,8 +661,8 @@ export function createUI(h) {
       if (gems !== shown.gems) el.gems.textContent = String((shown.gems = gems));
       if (mult !== shown.mult) el.mult.textContent = shown.mult = mult;
     },
-    /** @param {Record<string, number>} fracs power kind -> remaining 0..1 (0 = off) */
-    powers(fracs, colors) {
+    /** @param {Record<string, number>} fracs power kind -> remaining 0..1 (0 = off) @param {boolean} [kiteReady] */
+    powers(fracs, colors, kiteReady = false) {
       for (const k in fracs) {
         const f = fracs[k];
         if (f > 0 && !pw[k]) {
@@ -638,6 +678,155 @@ export function createUI(h) {
         }
         if (pw[k]) pw[k].style.setProperty('--p', f.toFixed(3));
       }
+      if (pw.kite) pw.kite.classList.toggle('ready', kiteReady);
+    },
+    // ---------- v6 HUD ----------
+    /** Ability meter: charge 0..1; full = ready. Pass color/ic/name once per run to theme it. */
+    ability(frac, full, color, ic, name) {
+      if (color) {
+        el.abBtn.style.setProperty('--ac', color);
+        el.abIc.innerHTML = ICONS[ic] || '';
+        el.abName.textContent = name;
+        el.abBtn.setAttribute('aria-label', `${name} (courier ability)`);
+        shown.ab = -1;
+        shown.abOn = false;
+        el.abBtn.classList.remove('on');
+      }
+      if (shown.abOn) {
+        shown.abOn = false;
+        el.abBtn.classList.remove('on');
+      }
+      const q = Math.round(frac * 50) / 50;
+      if (q !== shown.ab) {
+        shown.ab = q;
+        el.abBtn.style.setProperty('--m', q.toFixed(2));
+      }
+      if (full !== shown.abFull || color) this.abilityReady(full);
+    },
+    abilityReady(full) {
+      shown.abFull = full;
+      el.abBtn.classList.toggle('full', full);
+    },
+    /** While the ability runs, the ring drains. */
+    abilityActive(frac) {
+      if (!shown.abOn) {
+        shown.abOn = true;
+        el.abBtn.classList.add('on');
+        el.abBtn.classList.remove('full');
+        shown.abFull = false;
+      }
+      const q = Math.round(frac * 50) / 50;
+      if (q !== shown.ab) {
+        shown.ab = q;
+        el.abBtn.style.setProperty('--m', q.toFixed(2));
+      }
+    },
+    /** The ability's name callout (with its icon, in the courier's colour). */
+    abilityCall(name, sub, color, ic) {
+      const p = document.createElement('div');
+      p.className = 'ab-call';
+      p.style.setProperty('--ac', color);
+      p.innerHTML = `<span class="ab-badge">${ICONS[ic] || ''}</span><b>${esc(name)}!</b><small>${esc(sub)}</small>`;
+      el.fxSlot.replaceChildren(p);
+      setTimeout(() => p.remove(), 1500);
+    },
+    /** Named power-up combo callout: two colour chips meet. */
+    powerCombo(name, sub, ca, cb) {
+      const p = document.createElement('div');
+      p.className = 'pc-call';
+      p.style.setProperty('--ca', ca);
+      p.style.setProperty('--cb', cb);
+      p.innerHTML = `<span class="pc-tag">Combo</span><b>${esc(name)}</b><small>${esc(sub)}</small>`;
+      el.fxSlot.replaceChildren(p);
+      setTimeout(() => p.remove(), 1700);
+    },
+    /** Road Mystery Parcel: the box shakes, then the prize pops out. */
+    unbox(text, ic, jackpot) {
+      const p = document.createElement('div');
+      p.className = `unbox ${jackpot ? 'jackpot' : ''}`;
+      p.innerHTML = `<span class="ub-box">${ICONS.parcel}</span><span class="ub-prize">${icon(ic)}<b>${esc(text)}</b></span>`;
+      el.fxSlot.replaceChildren(p);
+      setTimeout(() => p.remove(), jackpot ? 2000 : 1500);
+    },
+    /** Delivery chip: {phase: 'parcel'|'carry', dist, t?, frac?, lane} or null. */
+    delivery(d) {
+      if (!d) {
+        if (shown.deliv !== '') {
+          el.deliv.hidden = true;
+          shown.deliv = '';
+          shown.delivLane = -2;
+        }
+        return;
+      }
+      el.deliv.hidden = false;
+      el.deliv.classList.toggle('carry', d.phase === 'carry');
+      el.deliv.classList.toggle('late', d.phase === 'carry' && d.t < 6);
+      const txt = d.phase === 'parcel' ? `Parcel ${Math.max(0, Math.round(d.dist))} m` : `Door ${Math.max(0, Math.round(d.dist))} m`;
+      if (txt !== shown.deliv) el.delivTxt.textContent = shown.deliv = txt;
+      const t = d.phase === 'carry' ? `${Math.max(0, Math.ceil(d.t))}s` : 'Grab it';
+      if (t !== shown.delivT) el.delivT.textContent = shown.delivT = t;
+      el.deliv.style.setProperty('--f', d.phase === 'carry' ? Math.max(0, Math.min(1, d.frac)).toFixed(3) : '1');
+      if (d.lane !== shown.delivLane) {
+        shown.delivLane = d.lane;
+        el.delivLanes.innerHTML = [0, 1, 2].map((l) => `<i class="${l === d.lane ? 'on' : ''}"></i>`).join('');
+        el.deliv.setAttribute('aria-label', d.lane < 0 ? txt : `${txt}, ${['left', 'middle', 'right'][d.lane]} lane`);
+      }
+    },
+    /** The "Delivered!" stamp. */
+    delivered(perfect, sparks) {
+      const p = document.createElement('div');
+      p.className = 'deliv-stamp';
+      p.innerHTML = `<b>Delivered!</b><small>${icon('cell')}+${sparks}${perfect ? ' &middot; Perfect, not a scratch' : ''}</small>`;
+      el.fxSlot.replaceChildren(p);
+      setTimeout(() => p.remove(), 1900);
+    },
+    /** A rubber-stamp word (Oskar's ability). */
+    stamp(word, color, sub = '') {
+      const p = document.createElement('div');
+      p.className = 'deliv-stamp';
+      p.style.setProperty('--sc', color);
+      p.innerHTML = `<b>${esc(word)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+      el.fxSlot.replaceChildren(p);
+      setTimeout(() => p.remove(), 1400);
+    },
+    /** Crash impact: a white frame and a ring around the runner, held through the hit-stop. */
+    impact() {
+      const p = document.createElement('div');
+      p.className = 'impact';
+      p.innerHTML = '<i></i>';
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 560);
+    },
+    /** Short colour flash (Spark Storm). */
+    flash(color) {
+      const p = document.createElement('div');
+      p.className = 'flash';
+      p.style.setProperty('--fc', color);
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 420);
+    },
+    /** Edge tint while an ability runs ('slip', 'mina' or '' off). Edges only: the road stays clear. */
+    tint(kind) {
+      if (kind === shown.tint) return;
+      shown.tint = kind;
+      el.tint.className = `ab-tint ${kind}`;
+    },
+    /** One-off tip in the tutorial slot ('' hides it). */
+    tip(ic, text) {
+      const tut = $('tutorial');
+      if (!text) {
+        if (tut.classList.contains('tip')) tut.hidden = true;
+        tut.classList.remove('tip');
+        return;
+      }
+      tut.hidden = false;
+      tut.classList.add('tip');
+      $('tut-ic').innerHTML = ICONS[ic] || '';
+      $('tut-txt').textContent = text;
+    },
+    volValue(k, v) {
+      const o = $(`vol-out-${k}`);
+      if (o) o.textContent = `${v}%`;
     },
     /** Combo chip: chain length, how much of the 3 s window is left, current multiplier. */
     combo(n, frac, mult) {
@@ -707,6 +896,10 @@ export function createUI(h) {
       el.count.innerHTML = '';
       el.surge.classList.remove('on');
       el.race.hidden = true;
+      el.deliv.hidden = true;
+      shown.deliv = '';
+      el.fxSlot.innerHTML = '';
+      this.tint('');
     },
     // ---------- v5 HUD moments ----------
     /** Run-start countdown: 3, 2, 1, 'GO', or '' to clear. */
@@ -805,6 +998,7 @@ export function createUI(h) {
     tutorial(step) {
       const t = TUTORIAL[step || 0];
       $('tutorial').hidden = !t;
+      $('tutorial').classList.remove('tip');
       if (!t) return;
       $('tut-ic').innerHTML = ICONS[t[0]];
       $('tut-txt').textContent = t[1];

@@ -5,7 +5,7 @@
 // hats, chord stabs, a siren line) that rises with speed and during Clank attacks. Laser Alley
 // locks the tempo so the gates toggle on the beat.
 
-/** @typedef {'cell'|'gem'|'jump'|'roll'|'power'|'hyper'|'bump'|'shield'|'crash'|'start'|'click'|'buy'|'error'|'claim'|'levelup'|'open'|'stage'|'tick'|'toggle'|'rumble'|'caught'|'combo'|'letter'|'word'|'scooter'|'scooterBreak'|'trophy'|'escape'|'whoosh'|'thud'|'siren'|'roar'|'slam'|'count'|'go'|'shook'|'newbest'|'sweep'|'crate'|'rival'|'piece'} SoundName */
+/** @typedef {'cell'|'gem'|'jump'|'roll'|'power'|'hyper'|'bump'|'shield'|'crash'|'start'|'click'|'buy'|'error'|'claim'|'levelup'|'open'|'stage'|'tick'|'toggle'|'rumble'|'caught'|'combo'|'letter'|'word'|'scooter'|'scooterBreak'|'trophy'|'escape'|'whoosh'|'thud'|'siren'|'roar'|'slam'|'count'|'go'|'shook'|'newbest'|'sweep'|'crate'|'rival'|'piece'|'ready'|'ability'|'zip'|'glide'|'stomp'|'drone'|'block'|'unbox'|'jackpot'|'pickup'|'delivered'|'missed'|'pcombo'|'impact'} SoundName */
 
 const SONGS = [
   // [tempo, lead wave, chords (MIDI), bass octave shift, lead octave shift]
@@ -15,13 +15,16 @@ const SONGS = [
   { tempo: 128, wave: 'sawtooth', chords: [[48, 51, 55], [44, 48, 51], [46, 50, 53], [43, 47, 50]], lead: 12 }, // Storm Foundry
   { tempo: 122, wave: 'triangle', chords: [[53, 57, 60, 64], [55, 59, 62, 66], [52, 55, 59, 62], [57, 60, 64, 67]], lead: 24 }, // Cosmic Skyway
 ];
-const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+const hzBase = (m) => 440 * 2 ** ((m - 69) / 12);
+const hz = hzBase;
 // semitone offsets from the chord root for the 16 bass steps (null = rest)
 const BASS = [0, null, 0, 12, null, 0, 7, null, 0, null, 0, 12, null, 7, 10, null];
 // pentatonic steps for chained Spark pickups (the chain climbs a scale, then wraps an octave up)
 const CHAIN = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
-export function createAudio({ sound = true, music = true } = {}) {
+// v6: louder mix. sfx + music -> master -> limiter (DynamicsCompressor) -> speakers, so the
+// louder buses never clip; per-bus volume sliders (0..1) sit on top of the on/off toggles.
+export function createAudio({ sound = true, music = true, sfxVol = 0.8, musicVol = 0.8 } = {}) {
   /** @type {AudioContext|null} */
   let ctx = null;
   /** @type {GainNode|null} */
@@ -32,9 +35,13 @@ export function createAudio({ sound = true, music = true } = {}) {
   let noiseBuf = null;
   let soundOn = sound;
   let musicOn = music;
-  const SFX_VOL = 0.4;
-  const MUSIC_VOL = 0.11;
-  const seq = { theme: 0, mode: 'menu', step: 0, next: 0, timer: 0, intensity: 0, target: 0, lock: 0 };
+  let sfxK = sfxVol;
+  let musK = musicVol;
+  const SFX_VOL = 1.1; // v5: 0.4 (at slider 80% this is ~2.2x louder)
+  const MUSIC_VOL = 0.42; // v5: 0.11; SFX stay clearly above the music
+  const seq = { theme: 0, mode: 'menu', step: 0, next: 0, timer: 0, intensity: 0, target: 0, lock: 0, pitch: 1 };
+  const sfxGain = () => (soundOn ? SFX_VOL * sfxK : 0);
+  const musGain = () => (musicOn ? MUSIC_VOL * musK : 0);
 
   function unlock() {
     try {
@@ -42,19 +49,28 @@ export function createAudio({ sound = true, music = true } = {}) {
         const AC = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
         if (!AC) return;
         ctx = new AC();
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -10;
+        limiter.knee.value = 6;
+        limiter.ratio.value = 12;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.18;
+        const master = ctx.createGain();
+        master.gain.value = 0.95;
+        master.connect(limiter).connect(ctx.destination);
         sfx = ctx.createGain();
-        sfx.gain.value = soundOn ? SFX_VOL : 0;
-        sfx.connect(ctx.destination);
+        sfx.gain.value = sfxGain();
+        sfx.connect(master);
         mus = ctx.createGain();
-        mus.gain.value = musicOn ? MUSIC_VOL : 0;
-        mus.connect(ctx.destination);
+        mus.gain.value = musGain();
+        mus.connect(master);
         noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.6), ctx.sampleRate);
         const data = noiseBuf.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
         seq.next = ctx.currentTime + 0.1;
         seq.timer = window.setInterval(schedule, 40);
       }
-      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     } catch {
       ctx = null; // audio is optional; the game runs silently
     }
@@ -130,7 +146,8 @@ export function createAudio({ sound = true, music = true } = {}) {
     // intensity eases towards its target (speed, attacks) so layers fade rather than pop
     seq.intensity += (seq.target - seq.intensity) * 0.08;
     const I = run ? seq.intensity : 0;
-    const tempo = run ? seq.lock || song.tempo + Math.round(I * 8) : song.tempo * 0.75;
+    const tempo = (run ? seq.lock || song.tempo + Math.round(I * 8) : song.tempo * 0.75) * seq.pitch;
+    const hz = (m) => hzBase(m) * seq.pitch; // Slipstream drops the whole loop
     const sixteenth = 60 / tempo / 4;
     while (seq.next < ctx.currentTime + 0.15) {
       const t = seq.next;
@@ -292,6 +309,57 @@ export function createAudio({ sound = true, music = true } = {}) {
       noise(0.4, 0.18, 500, 6000, sfx, null, 'bandpass');
       [523, 784, 1047].forEach((f, i) => blip('square', f, f, 0.14, 0.09, 0.1 + i * 0.08));
     },
+    // ---------- v6 ----------
+    ready: () => [1047, 1319, 1568, 2093].forEach((f, i) => blip('sine', f, f * 1.003, 0.32, 0.2, i * 0.07)), // meter full chime
+    /** One signature per courier ability. */
+    ability: (k = 0) => {
+      noise(0.5, 0.3, 300, 7000, sfx, null, 'bandpass');
+      const sig = [
+        [262, 392, 523, 784], // Rio: rising power chord
+        [659, 880, 988, 1319], // Mina: bright bells
+        [98, 131, 196, 262], // Tomas: low brass hits
+        [1047, 1568, 2093, 2637], // Esme: sparkle run
+        [392, 587, 784, 1175], // Noor: airy fifths
+        [196, 196, 392, 784], // Oskar: stamp thump then a ding
+        [587, 494, 392, 294], // Juno: falling, time slows
+      ][k % 7];
+      sig.forEach((f, i) => blip(k === 2 ? 'sawtooth' : k === 3 || k === 1 ? 'sine' : 'square', f, f, 0.22, k === 2 ? 0.16 : 0.12, i * 0.08));
+      if (k === 5) blip('sine', 120, 40, 0.3, 0.6);
+      if (k === 6) blip('sine', 600, 150, 0.9, 0.18);
+    },
+    zip: () => {
+      blip('sawtooth', 420, 1400, 0.3, 0.1);
+      noise(0.6, 0.2, 2000, 5000, sfx, null, 'highpass');
+    },
+    glide: () => {
+      noise(0.7, 0.22, 600, 2400, sfx, null, 'bandpass');
+      blip('triangle', 523, 784, 0.4, 0.14);
+    },
+    stomp: () => {
+      blip('sine', 110, 30, 0.45, 0.8);
+      noise(0.4, 0.55, 2400, 100);
+    },
+    drone: () => [1568, 2093].forEach((f, i) => blip('square', f, f, 0.07, 0.08, i * 0.07)),
+    block: () => {
+      blip('square', 900, 200, 0.25, 0.14);
+      noise(0.25, 0.4, 5000, 600, sfx, null, 'bandpass');
+    },
+    unbox: () => {
+      noise(0.2, 0.3, 800, 3000, sfx, null, 'bandpass');
+      [784, 988, 1319].forEach((f, i) => blip('triangle', f, f, 0.14, 0.2, 0.28 + i * 0.06));
+    },
+    jackpot: () => [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => blip('square', f, f, 0.14, 0.11, i * 0.06)),
+    pickup: () => {
+      blip('triangle', 392, 784, 0.18, 0.22);
+      blip('sine', 1175, 1175, 0.2, 0.14, 0.12);
+    },
+    delivered: () => {
+      blip('sine', 140, 50, 0.3, 0.7); // the stamp
+      [523, 659, 784, 1047, 1319].forEach((f, i) => blip('triangle', f, f * 1.01, 0.18, 0.22, 0.18 + i * 0.07));
+    },
+    missed: () => [392, 330, 262].forEach((f, i) => blip('square', f, f * 0.97, 0.18, 0.1, i * 0.12)),
+    pcombo: () => [659, 988, 1319, 1976].forEach((f, i) => blip('sawtooth', f, f, 0.12, 0.08, i * 0.05)),
+    impact: () => noise(0.12, 0.5, 6000, 1500, sfx, null, 'highpass'),
   };
 
   return {
@@ -307,11 +375,26 @@ export function createAudio({ sound = true, music = true } = {}) {
     },
     setSound(on) {
       soundOn = on;
-      if (sfx) sfx.gain.value = on ? SFX_VOL : 0;
+      if (sfx) sfx.gain.value = sfxGain();
     },
     setMusic(on) {
       musicOn = on;
-      if (mus) mus.gain.value = on ? MUSIC_VOL : 0;
+      if (mus) mus.gain.value = musGain();
+    },
+    /** v6 volume sliders, 0..1 per bus. */
+    setVolumes(sfxV, musV) {
+      sfxK = Math.max(0, Math.min(1, sfxV));
+      musK = Math.max(0, Math.min(1, musV));
+      if (sfx) sfx.gain.value = sfxGain();
+      if (mus) mus.gain.value = musGain();
+    },
+    /** v6 Slipstream: 1 = normal, <1 drops the loop's tempo and pitch together. */
+    setPitch(k) {
+      seq.pitch = Math.max(0.5, Math.min(1, k));
+    },
+    /** Running right now? (false while the browser holds it suspended) */
+    get live() {
+      return !!ctx && ctx.state === 'running';
     },
     /** @param {number} theme 0..4 @param {'menu'|'run'} mode */
     song(theme, mode) {

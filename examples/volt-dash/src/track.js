@@ -18,7 +18,19 @@ export const GATE_D = 0.4;
 export const CELL_Y = 0.75;
 export const START_S = 55; // first row, measured from where the run starts
 export const MIN_GAP_TIME = 0.6; // guaranteed seconds between rows at the stage speed cap
-export const POWER_KINDS = ['magnet', 'spring', 'shield', 'x2', 'hyper'];
+export const POWER_KINDS = ['magnet', 'spring', 'shield', 'x2', 'hyper', 'zip', 'kite', 'stomp', 'drone', 'parcel'];
+/** v6 road spawn weights ('parcel' = the road Mystery Parcel; 'zip' = a hook at a cable anchor). */
+export const POWER_WEIGHTS = { magnet: 3, spring: 1.6, shield: 2.6, x2: 2.6, hyper: 1.8, zip: 3.6, kite: 2, stomp: 1.8, drone: 2, parcel: 2.8 };
+export const POWER_FIRST = 150; // first power-up slot, metres into a run (v5: 240)
+export const POWER_EVERY = [150, 120]; // then every 150-270 m of road outside set pieces (v5: 380-700)
+// v6 zipline: the hook sits at the cable anchor; the rider hangs with their feet at ZIP_Y.
+export const ZIP_Y = 3.0;
+export const CABLE_Y = 4.75;
+export const ZIP_SECS = 5;
+/** Road kept empty after a cable ends, so the drop always lands on clear asphalt. */
+export const zipLanding = (s1, cap) => [s1 - 6, s1 + 1.3 * cap + 12];
+// v6 glide / zip landings and the ability path look this far ahead (seconds at speed).
+export const LAND_SECS = 0.9;
 export const LETTER_FIRST = 260; // first daily-word letter slot, metres into a run
 export const LETTER_EVERY = 360; // then one about every 360-560 m
 
@@ -69,7 +81,9 @@ export const GAP_LEN = 3.2;
  * @typedef {{kind: PowerKind, lane: number, s: number, y: number}} PowerSpec
  * @typedef {{s: number, end: number, nextS: number, stage: number, safeLane: number, slots: string[],
  *   obstacles: Obstacle[], cells: CellSpec[], power: PowerSpec|null, gem: CellSpec|null, letter: CellSpec|null,
- *   piece?: {id: string, index: number, count: number, chained: boolean}, events?: {type: string, s: number, id?: string}[], quiet?: boolean}} Row
+ *   piece?: {id: string, index: number, count: number, chained: boolean}, events?: {type: string, s: number, id?: string}[], quiet?: boolean,
+ *   zip?: {lane: number, s0: number, s1: number}, parcel?: CellSpec, drop?: {lane: number, s: number}}} Row
+ *   v6: zip = an overhead cable (its hook is row.power), parcel = a delivery parcel, drop = the drop-off door.
  *   `letter` is a slot for a daily-word token; entities only fill it while today's word still needs letters.
  */
 
@@ -128,6 +142,52 @@ export const blocksAtMeet = (ob) =>
 /** Lanes the hero can get through when it reaches the row. */
 export const passableLanes = (obstacles) => [0, 1, 2].filter((l) => !obstacles.some((o) => meetLane(o) === l && blocksAtMeet(o)));
 
+// ---------- v6: landing and path helpers (pure) ----------
+/** Track interval an obstacle occupies when the hero is at d (rollers move). */
+export const obstacleSpan = (o, d) => (o.kind === 'roller' ? [rollerS(o, d), rollerS(o, d) + o.len] : [o.s, o.s + o.len]);
+/** Is `lane` free of anything you could hit over [from, to] (track positions), with the hero at d? */
+export function laneClear(obstacles, lane, from, to, d = from) {
+  return !obstacles.some((o) => {
+    if (o.kind === 'slider' ? o.lane !== lane && o.to !== lane : o.lane !== lane) return false;
+    const [a, b] = obstacleSpan(o, d);
+    return b > from && a < to;
+  });
+}
+/**
+ * Lane to drop into after a glide or a zipline: the current lane when it is clear for the next
+ * `ahead` metres, else the nearest clear lane, else -1 (the caller keeps the rider up a moment longer).
+ */
+export function landingLane(obstacles, d, lane, ahead) {
+  const order = [lane, lane - 1, lane + 1, lane - 2, lane + 2].filter((l) => l >= 0 && l < LANES);
+  for (const l of order) if (laneClear(obstacles, l, d - 1, d + ahead, d)) return l;
+  return -1;
+}
+/**
+ * Mina's Shortcut: the lane to be in at each upcoming row (track position of its first obstacle).
+ * Prefers staying put, then the nearest passable lane, and never needs more than one lane change
+ * per row (passable lanes can always be reached lane by lane).
+ * @returns {{s: number, lane: number}[]}
+ */
+export function safePath(obstacles, d, fromLane, horizon) {
+  const rows = new Map();
+  for (const o of obstacles) {
+    if (o.s < d + 2 || o.s > d + horizon) continue;
+    const key = Math.round(o.s);
+    if (!rows.has(key)) rows.set(key, []);
+    rows.get(key).push(o);
+  }
+  const out = [];
+  let lane = fromLane;
+  for (const key of [...rows.keys()].sort((a, b) => a - b)) {
+    const open = passableLanes(rows.get(key));
+    const clean = open.filter((l) => !rows.get(key).some((o) => meetLane(o) === l));
+    const pick = (list) => list.sort((a, b) => Math.abs(a - lane) - Math.abs(b - lane))[0];
+    lane = clean.includes(lane) ? lane : clean.length ? pick(clean) : open.includes(lane) ? lane : pick(open);
+    out.push({ s: key, lane });
+  }
+  return out;
+}
+
 function weighted(rnd, table) {
   let total = 0;
   for (const k in table) total += table[k];
@@ -168,7 +228,13 @@ export function createGenerator(seed, opts = {}) {
   let openingLeft = opening;
   let firstLeft = !!first;
   let index = 0;
-  let powerIn = 240; // track distance until a power-up may appear
+  const { zipSecs = ZIP_SECS } = opts;
+  let powerIn = POWER_FIRST; // track distance until a power-up may appear
+  let powerS = 0;
+  let zipEnd = -Infinity; // landing end of the last cable (no zip, parcel or drop-off before it)
+  let parcelAt = Infinity; // v6 delivery requests from main.js: place in the first plain row past these
+  let dropAt = Infinity;
+  let dropBusy = false; // a drop-off is requested or still ahead: no new cable until it is placed
   let letterIn = LETTER_FIRST; // track distance until a daily-word letter slot
   const reserved = [-Infinity, -Infinity, -Infinity]; // lane stays empty until s passes this (roller path)
 
@@ -222,6 +288,18 @@ export function createGenerator(seed, opts = {}) {
       if (queue.length) {
         const row = queue.shift();
         index++;
+        // v6: set pieces carry power-ups too, in a lane the piece leaves empty (never the rival's lane)
+        powerIn -= row.s - powerS;
+        powerS = row.s;
+        const pc = PIECES[row.piece?.id];
+        if (powerIn <= 0 && pc && pc.rival == null && !pc.beat && row.s >= zipEnd) {
+          const lanes = [0, 1, 2].filter((l) => row.slots[l] === '.' && !row.obstacles.some((o) => o.lane === l) && !row.cells.some((c) => c.lane === l));
+          if (lanes.length) {
+            const kind = weighted(rnd, { ...POWER_WEIGHTS, zip: 0 });
+            row.power = { kind, lane: lanes[Math.floor(rnd() * lanes.length)], s: row.s + RAMP_LEN + 2, y: 1.0 };
+            powerIn = POWER_EVERY[0] + rnd() * POWER_EVERY[1];
+          }
+        }
         return row;
       }
       const row = randomRow(s);
@@ -233,6 +311,21 @@ export function createGenerator(seed, opts = {}) {
         row.quiet = true;
       }
       return row;
+    },
+    /** v6: put a delivery parcel in the first plain row at or after s. */
+    parcel(s) {
+      parcelAt = s;
+    },
+    /** v6: put the drop-off door in the first plain row at or after s (never under a cable). */
+    dropoff(s) {
+      dropAt = s;
+      dropBusy = true;
+    },
+    /** v6: cancel a pending parcel / drop-off request. */
+    cancelDelivery() {
+      parcelAt = Infinity;
+      dropAt = Infinity;
+      dropBusy = false;
     },
     /** Keep [from, to] free of obstacles (rows not generated yet). */
     quiet(from, to) {
@@ -248,7 +341,9 @@ export function createGenerator(seed, opts = {}) {
       const stage = stageAt(s);
       const into = s - stageStart(stage);
       const level = stage - 1 + 0.8 * clamp01(into / STAGE_LEN);
-      const breather = stage > 1 && into < BREATHER;
+      // v6: the drop-off door gets a clean row of its own (and never sits under a cable)
+      const drop = s >= dropAt && s >= zipEnd;
+      const breather = (stage > 1 && into < BREATHER) || drop;
       // The safe lane is chosen first and only ever gets a passable slot.
       const safeLane = Math.floor(rnd() * LANES);
       /** @type {string[]} */
@@ -344,19 +439,65 @@ export function createGenerator(seed, opts = {}) {
 
       // Free = no obstacle in this row, no pickups, and no roller from an earlier row rolling down it.
       const free = () => [0, 1, 2].filter((l) => slots[l] === 'none' && !cellLanes.has(l) && reserved[l] <= s);
+      // v6: a power-up or parcel that is due may take an empty lane's Spark line (v5 waited for a lane with none, so
+      // power-ups were rare); a letter or gem lane, the drop-off lane and roller paths stay untouched
+      const held = new Set(); // lanes a parcel / letter already owns in this row
+      const roomy = () => {
+        const f = free();
+        if (f.length) return f;
+        const open = [0, 1, 2].filter((l) => slots[l] === 'none' && reserved[l] <= s && !held.has(l) && !(drop && l === safeLane));
+        if (!open.length) return [];
+        const l = open[Math.floor(rnd() * open.length)];
+        for (let i = cells.length - 1; i >= 0; i--) if (cells[i].lane === l) cells.splice(i, 1);
+        cellLanes.delete(l);
+        return [l];
+      };
+      /** @type {{lane: number, s: number}|undefined} */
+      let dropSpec;
+      if (drop) {
+        const lane = safeLane;
+        dropSpec = { lane, s: front };
+        line(lane, front - 12, front - 2, CELL_Y); // a Spark line leads into the door
+        dropAt = Infinity;
+        dropBusy = false;
+      }
+      /** @type {CellSpec|undefined} */
+      let parcel;
+      if (s >= parcelAt && s >= zipEnd && !drop && roomy().length) {
+        const lanes = free();
+        parcel = { lane: lanes[Math.floor(rnd() * lanes.length)], s: front + 2, y: 1.05 };
+        cellLanes.add(parcel.lane);
+        held.add(parcel.lane);
+        parcelAt = Infinity;
+      }
       /** @type {PowerSpec|null} */
       let power = null;
-      powerIn -= end - s;
-      if (powerIn <= 0 && free().length) {
+      /** @type {{lane: number, s0: number, s1: number}|undefined} */
+      let zip;
+      powerIn -= s - powerS; // v6: road distance, set pieces included (v5 skipped them, so power-ups were rare)
+      powerS = s;
+      if (powerIn <= 0 && s >= zipEnd && !drop && !(stage > 1 && into < BREATHER) && roomy().length) {
         const lanes = free();
-        power = {
-          kind: /** @type {PowerKind} */ (POWER_KINDS[Math.floor(rnd() * POWER_KINDS.length)]),
-          lane: lanes[Math.floor(rnd() * lanes.length)],
-          s: front + 2,
-          y: 1.0,
-        };
+        let kind = /** @type {PowerKind} */ (weighted(rnd, POWER_WEIGHTS));
+        const lane = lanes[Math.floor(rnd() * lanes.length)];
+        if (kind === 'zip') {
+          // a cable from this row's anchor, ~zipSecs at the stage cap, landing on a quiet stretch
+          const s0 = front + 2;
+          const s1 = s0 + zipSecs * cap(stage);
+          const land = zipLanding(s1, cap(stage));
+          const near = (st) => pieceWindows(st, speedMul).some((w) => land[1] > w.from - 40 && s0 < w.to);
+          if (dropBusy || parcel || parcelAt < land[1] || stageAt(land[1]) > stage + 1 || near(stage) || near(stage + 1) || (opening && s < 900)) kind = 'magnet';
+          else {
+            zip = { lane, s0, s1 };
+            zipEnd = land[1];
+            quiet.push(land);
+            while (quiet.length > 8) quiet.shift();
+            for (let p = s0 + 8; p <= s1 - 4; p += 2.4) cells.push({ lane, s: p, y: ZIP_Y + 0.8 }); // the Spark river along the cable
+          }
+        }
+        power = { kind, lane, s: front + 2, y: kind === 'zip' ? 1.25 : 1.0 };
         cellLanes.add(power.lane);
-        powerIn = 380 + rnd() * 320;
+        powerIn = POWER_EVERY[0] + rnd() * POWER_EVERY[1];
       }
       /** @type {CellSpec|null} */
       let gem = null;
@@ -378,10 +519,13 @@ export function createGenerator(seed, opts = {}) {
       // so it never drops under MIN_GAP_TIME at any speed the hero can actually run.
       const gapSec = Math.max(0.72, 1.45 - 0.12 * level) * (0.9 + 0.25 * rnd());
       const gap = cap(stage) * gapSec;
-      powerIn -= gap;
       letterIn -= gap;
       index++;
-      return { s, end, nextS: end + gap, stage, safeLane, slots, obstacles, cells, power, gem, letter };
+      const out = { s, end, nextS: end + gap, stage, safeLane, slots, obstacles, cells, power, gem, letter };
+      if (zip) out.zip = zip;
+      if (parcel) out.parcel = parcel;
+      if (dropSpec) out.drop = dropSpec;
+      return out;
     }
   }
 }

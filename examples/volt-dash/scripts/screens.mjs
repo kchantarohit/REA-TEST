@@ -24,7 +24,7 @@ const shots = resolve(root, 'out/screens-v5');
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
 const base = pathToFileURL(resolve(root, 'android/assets/index.html')).href;
-const SAVE5 = 'voltdash.save.v5';
+const SAVE5 = 'voltdash.save.v6'; // v6: the current key (this v5 walk-through still runs against the v6 build)
 const SAVE4 = 'voltdash.save.v4';
 const SAVE3 = 'voltdash.save.v3';
 const SAVE2 = 'voltdash.save.v2';
@@ -121,7 +121,7 @@ if (want('migrate')) {
     await h.page.goto(base);
     await h.wait(1300);
     const s = await h.save();
-    assert.equal(s.v, 5);
+    assert.equal(s.v, 6);
     assert.ok(ok(s), `${name} -> v5 carries progress`);
     assert.ok(await h.page.evaluate((k) => !!localStorage.getItem(k), SAVE5), `${name}: v5 save written`);
     console.log(`${name} -> v5 ok`);

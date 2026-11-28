@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         webView.onResume();
+        // v6: wake the AudioContext again (Android suspends it in the background)
+        webView.evaluateJavascript("window.__resume&&window.__resume()", null);
         enterImmersiveMode();
     }
 

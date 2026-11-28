@@ -166,3 +166,34 @@ DEGRADED: single-context subagent run. Evidence: `out/screens-v5/*.png` (49 capt
 
 ### Clean-room check
 Volt Dash's own identity is kept: the dusk highway, the five stages, the dispatch-board UI, six couriers plus Juno (an original night-bus driver), Vex (an original rival), and Clank the street-sweeper. There are no trains or rail yards, no inspector and dog, no graffiti, no hoverboards and no chibi proportions. All music and sound are synthesised in code. The detector reports one finding, the red danger glow, which is functional (Clank's vignette and the surge edge), as in v3 and v4.
+
+---
+
+## v6 (abilities, new pickups, deliveries): honest critique of the shipped build
+
+DEGRADED: single-context subagent run. Evidence: `out/screens-v6/*.png` (390x844, touch, isMobile, DPR 1, SwiftShader; `scripts/screens-v6.mjs`, 0 console or page errors), `scripts/selfcheck.mjs` (v6 section), `scripts/sim.mjs` and `impeccable detect` over `src/index.html` + `src/ui.js` (1 finding, the same functional red vignette as v3-v5). Nothing was uploaded. **No Android device was tested**: everything about feel, loudness and thumb comfort below is a hypothesis.
+
+### What should now make runs less samey (hypotheses)
+- **A button worth waiting for.** Every courier has a named ability with its own colour, icon, sound, camera pull-back and callout. A level-1 meter fills in about 30 s of normal running (sim and self-check agree), so an average run fires it 3-4 times. The meter pulses, chimes and buzzes when full, and the first time a tip says how to fire it (button or two-finger tap).
+- **Pickups you notice.** Power-ups spawn about twice as often (6 in a 2 km run, self-checked; the v5 rate was about 4) and now also inside set pieces. Each has its own silhouette and a light column in its colour, and tokens draw 1.45x when far away.
+- **Moments with an ending.** A delivery gives a run a 15-25 s goal: a parcel with a gold column, a ticket with distance, a clock and the door's lane, the parcel on the courier's back, and a DELIVERED! stamp. A Mystery Parcel shakes open on screen, and two power-ups together name a combo.
+- **Pacing.** Parcels wait while a set piece, an attack (or one due within 420 m), a zipline or a stage swing is on. Attacks never land on the final 140 m before a door. Zipline landings, drop-off rows and set pieces never overlap (self-checked over 150 seeds with deliveries requested the way the game does).
+
+### What is still weak (observed in the shots)
+1. **Ability visuals are mostly HUD and particles.** The callout, aura tint, edge tint and camera pull are clear, but there are no new character animations: Rio's sprint is the run cycle a little faster, Tomas has no shoulder pose. [P2]
+2. **The glide kite reads as a flat board** from the chase camera even after it was shrunk (v6 first pass covered two lanes, fixed). It needs a real fabric model with a tail. [P2]
+3. **Mina's path is easy to miss on the Sunset Canyon road** (cream chevrons over orange). It was invisible in the first pass (flat cones); now a chevron trail. A stage-tinted colour would help. [P3]
+4. **Drop-off door from far away**: the door is lit, but at 120 m and beyond only its gold column reads. The HUD ticket's lane pips do the real work. [P2]
+5. **Street arches still cross the HUD band.** Dimmer glow and a 50% night scrim behind the top HUD make it less harsh, but the bar still passes through. A real fix is fading arches near the camera. [P3]
+6. **The delivery timer rarely matters.** Speed only rises and the clock starts with the trip at the pickup speed plus 6 s, so you lose a parcel to a crash or the wrong door, almost never to time. The ticking clock is mostly tension. [P3]
+7. **Draw calls.** Medium steady state at the same seed and moment: v5 93 / 93 / 100, v6 92 / 92 / 101. Power-up tokens were merged to one mesh plus one ink hull (a drone token was 12 calls). The ~90 target was not beaten, only held. [P2]
+8. **Weekly challenges for the current week reshuffle once** after updating (the pool grew from 8 to 11 types, and sets are derived from the pool). Progress values carry into the new slots. [P3]
+
+### v5 audit leftovers
+- Hit-stop 0.11 s -> 0.15 s, plus a white impact frame and an expanding ring held through the freeze (`99a`). Fixed.
+- Smash crate 25% bigger, with a pulsing red landing ring at its landing spot while it flies (`99b`). Fixed.
+- Spark Rush river: two staggered rows instead of one line (`99c`). Fixed.
+- Arches across the HUD band: softened only (see 5).
+
+### Clean-room check
+All new content is original: the seven ability names and effects, the zipline hook, kite, stomp boots, buddy drone, the "?" parcel, the delivery door and ticket, every icon (same hand-drawn set) and every sound (synthesised in code). No commercial runner's power-ups, characters or layout were referenced.

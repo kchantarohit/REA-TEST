@@ -79,3 +79,12 @@ v5 kept every token and component above; the additions are run-time moments, bui
 
 ### Motion moments (v5)
 Countdown, CLOSE!, Shook Clank!, NEW BEST!, Passed Vex! and the set-piece card are the authored moments; each runs once per event. Reduced motion swaps them for fades and stops the surge glow's pulse.
+
+## v6: abilities, pickups and deliveries (same tokens, same type)
+- **Ability button**: a 76px round sticker in the bottom-right safe area. The outer ring is a conic meter in the courier's colour on night; the core is night with a 50% cream icon while charging, and turns cream with an ink icon (plus a name tag in the courier colour) when full, with a slow -4deg pulse. While the ability runs the core fills with the courier colour and the ring drains.
+- **Ability callout**: the ability name on a sticker in the courier's colour with a cream die-cut edge, a round cream icon badge tilted 8deg on top and a night strip under it. It sits just under the HUD column (214px from the top), above the road's horizon band, for 1.4 s.
+- **Combo callout**: a "Combo" cream tag over a name sticker split in the two power-up colours.
+- **Delivery ticket**: a cream ticket in the bottom-left safe area: parcel icon, "Door 312 m", a draining green bar (red under 6 s), the seconds left, and three lane pips with the door's lane in amber. The DELIVERED! stamp reuses the v3 stamp (green ink on cream, -8deg); Oskar's STAMPED uses the same stamp in his colour.
+- **Unboxing**: a cardboard sticker that shakes, pops, and leaves the prize on a cream label (amber for a jackpot).
+- **Edge tints**: Slipstream and Shortcut tint only the screen edges (inset shadow), so the road stays clear. A short top scrim (night, 50% to 0) sits behind the HUD band so passing arches never flash through it.
+- **Pickups in 3D**: every pickup has its own silhouette (hook, kite, boot, drone, a "?" box) and a tall light column in its colour that fades as it nears; tokens are drawn 1.45x when far away.

@@ -2,9 +2,13 @@
 // distance (the Feel panel can change it), so the action fires mid-gesture instead of on
 // release. One gesture fires one action (one swipe = one lane); a quick short flick still counts on release.
 
-/** @typedef {'left'|'right'|'up'|'down'|'pause'|'confirm'} Action */
+// v6: a two-finger tap (both fingers down within TWO_TAP s, the first one not yet swiping)
+// fires 'ability' and swallows both fingers, so it never turns into a swipe.
+
+/** @typedef {'left'|'right'|'up'|'down'|'pause'|'confirm'|'ability'} Action */
 
 const SWIPE_PX = 22;
+export const TWO_TAP = 0.25;
 /** @type {Record<string, Action>} */
 const KEYS = {
   ArrowLeft: 'left',
@@ -19,6 +23,8 @@ const KEYS = {
   Escape: 'pause',
   KeyP: 'pause',
   Enter: 'confirm',
+  KeyE: 'ability',
+  KeyQ: 'ability',
 };
 
 /**
@@ -32,6 +38,7 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
   let sy = 0;
   let t0 = 0;
   let fired = 0;
+  let firstMoved = 0; // how far the first finger travelled (a resting thumb, not a swipe)
   const dirOf = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
   const find = (list) => {
     for (const t of list) if (t.identifier === id) return t;
@@ -43,6 +50,16 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
     (e) => {
       e.preventDefault();
       const t = e.changedTouches[0]; // newest finger wins, so alternating thumbs work
+      if (e.touches.length === 2 && id !== null && !fired && firstMoved < 12 && (e.timeStamp - t0) / 1000 <= TWO_TAP) {
+        fired = 1; // swallow both fingers: no swipe from this gesture
+        id = t.identifier;
+        sx = t.clientX;
+        sy = t.clientY;
+        onAction('ability');
+        fired = 99;
+        return;
+      }
+      firstMoved = 0;
       id = t.identifier;
       sx = t.clientX;
       sy = t.clientY;
@@ -59,6 +76,7 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
       if (!t || fired) return;
       const dx = t.clientX - sx;
       const dy = t.clientY - sy;
+      firstMoved = Math.max(firstMoved, Math.abs(dx), Math.abs(dy));
       const px = threshold();
       if (Math.abs(dx) < px && Math.abs(dy) < px) return;
       fired++;
@@ -68,7 +86,10 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
   );
   const end = (e) => {
     const t = find(e.changedTouches);
-    if (!t) return;
+    if (!t) {
+      if (fired === 99 && e.touches.length === 0) id = null;
+      return;
+    }
     // a short, fast flick that ended before reaching the distance still counts
     const dx = t.clientX - sx;
     const dy = t.clientY - sy;
@@ -78,6 +99,7 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
   surface.addEventListener('touchend', end);
   surface.addEventListener('touchcancel', end);
 
+  if (typeof window === 'undefined') return; // node self-check drives a fake surface
   window.addEventListener('keydown', (e) => {
     const a = KEYS[e.code];
     if (!a || e.repeat) return;

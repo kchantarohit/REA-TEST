@@ -571,6 +571,93 @@ h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; }
   .surge-glow.on { animation: none !important; }
   .parcel.shaking svg { animation: none; }
 }
+/* ---------- v6: abilities, deliveries, new pickups (same label stock, stamps and stickers) ---------- */
+.hud-top::before { content: ""; position: absolute; left: calc(-1 * var(--pad-l)); right: calc(-1 * var(--pad-r)); top: calc(-1 * var(--pad-t)); height: calc(var(--pad-t) + 128px); z-index: -1; pointer-events: none; background: linear-gradient(rgba(14, 6, 26, .5), rgba(14, 6, 26, 0)); }
+.ab-btn { position: absolute; right: var(--pad-r); bottom: calc(var(--pad-b) + 22px); width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ab-ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--ac, var(--cyan)) calc(var(--m, 0) * 1turn), rgba(255, 241, 220, .16) 0); box-shadow: var(--shadow-1); }
+.ab-core { position: absolute; inset: 6px; border-radius: 50%; display: grid; place-items: center; background: var(--night); transition: background .2s, transform .15s var(--ease); }
+.ab-core .ic { width: 36px; height: 36px; color: rgba(255, 241, 220, .5); transition: color .2s; }
+.ab-name { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%) rotate(-3deg); padding: 2px 7px 3px; border-radius: 6px; font: 800 12px/1.1 var(--display); font-stretch: 80%; white-space: nowrap; color: var(--cream); background: var(--night); opacity: .75; }
+.ab-btn.full .ab-core { background: var(--cream); }
+.ab-btn.full .ab-core .ic { color: var(--ink); }
+.ab-btn.full .ab-name { background: var(--ac); color: var(--ink); opacity: 1; }
+.ab-btn.full { animation: abPulse 1s var(--ease) infinite; }
+.ab-btn.full .ab-ring { box-shadow: 0 0 0 3px var(--cream), 0 6px 16px -4px rgba(8, 2, 16, .8); }
+.ab-btn:active .ab-core { transform: scale(.9); }
+.ab-btn.on .ab-core { background: var(--ac); }
+.ab-btn.on .ab-core .ic { color: var(--ink); }
+@keyframes abPulse { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.1) rotate(-4deg); } }
+.in-run .toasts { bottom: calc(var(--pad-b) + 126px); }
+.deliv { position: absolute; left: var(--pad-l); bottom: calc(var(--pad-b) + 26px); display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; min-width: 156px; padding: 7px 10px 8px 7px; border-radius: 13px; background: var(--cream); color: var(--ink); box-shadow: var(--shadow-1); transform: rotate(-1.5deg); }
+.deliv > .ic { grid-row: 1 / 3; width: 30px; height: 30px; color: var(--pink-d); }
+.deliv.carry > .ic { animation: nudge 1s ease-in-out infinite; }
+.deliv-body b { display: block; font: 800 17px/1 var(--display); font-stretch: 80%; font-variant-numeric: tabular-nums; }
+.deliv-bar { display: block; width: 74px; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--paper-line); overflow: hidden; }
+.deliv-bar i { display: block; height: 100%; background: var(--green-d); transform-origin: left; transform: scaleX(var(--f, 1)); }
+.deliv.late .deliv-bar i { background: var(--red); }
+.deliv-t { font: 800 19px/1 var(--display); font-stretch: 80%; font-variant-numeric: tabular-nums; }
+.deliv:not(.carry) .deliv-t { font-size: 13px; color: var(--pink-d); }
+.deliv.late .deliv-t { color: #c0242b; }
+.deliv-lanes { grid-column: 2 / 4; display: flex; gap: 4px; margin-top: 5px; }
+.deliv-lanes i { flex: 1; height: 8px; border-radius: 3px; background: var(--paper-line); transform: skewX(-12deg); }
+.deliv-lanes i.on { background: var(--amber); box-shadow: 0 0 0 2px var(--ink); }
+#fx-slot { position: absolute; left: 0; right: 0; top: calc(var(--pad-t) + 214px); height: 0; display: flex; justify-content: center; pointer-events: none; }
+.ab-call, .pc-call { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 6px; animation: comboPop 1.4s var(--ease) both; }
+.ab-call b { padding: 5px 18px 8px; border-radius: 14px; font: 800 clamp(40px, 13vw, 58px)/1 var(--display); font-stretch: 75%; color: var(--ink); background: var(--ac); box-shadow: 0 0 0 4px var(--cream), var(--shadow-2); transform: rotate(-4deg); white-space: nowrap; }
+.ab-call small, .pc-call small { padding: 3px 10px 4px; border-radius: 8px; font: 800 15px/1.15 var(--display); font-stretch: 85%; color: var(--cream); background: var(--night); transform: rotate(1.5deg); }
+.ab-badge { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: var(--cream); color: var(--ink); box-shadow: 0 0 0 3px var(--ac), var(--shadow-1); margin-bottom: -16px; z-index: 1; transform: rotate(8deg); }
+.ab-badge svg { width: 32px; height: 32px; }
+.pc-tag { padding: 3px 10px 4px; border-radius: 7px; font: 800 14px/1 var(--display); font-stretch: 80%; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: var(--cream); transform: rotate(-5deg); margin-bottom: -10px; z-index: 1; }
+.pc-call b { padding: 5px 18px 8px; border-radius: 14px; font: 800 clamp(36px, 11vw, 50px)/1 var(--display); font-stretch: 75%; color: var(--ink); background: linear-gradient(100deg, var(--ca) 0 50%, var(--cb) 50% 100%); box-shadow: 0 0 0 3.5px var(--cream), var(--shadow-2); transform: rotate(2deg); white-space: nowrap; }
+.unbox { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ub-box { display: grid; place-items: center; width: 70px; height: 70px; border-radius: 16px; background: #e0a060; color: var(--ink); box-shadow: 0 0 0 3px var(--cream), var(--shadow-2); animation: ubShake .45s ease-in-out both, ubOut .25s .45s ease-in both; }
+.ub-box svg { width: 44px; height: 44px; }
+.ub-prize { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px 8px; border-radius: 12px; font: 800 26px/1 var(--display); font-stretch: 80%; color: var(--ink); background: var(--cream); box-shadow: 0 0 0 3px var(--ink), var(--shadow-2); white-space: nowrap; transform: rotate(-3deg); animation: popIn .4s .5s var(--ease) both, fadeOut .3s 1.15s both; margin-top: -60px; }
+.ub-prize .ic { width: 28px; height: 28px; color: var(--pink-d); }
+.unbox.jackpot .ub-prize { background: var(--amber); font-size: 30px; animation: popIn .4s .5s var(--ease) both, fadeOut .3s 1.65s both; }
+@keyframes ubShake { 20% { transform: rotate(-10deg) scale(1.05); } 40% { transform: rotate(9deg); } 60% { transform: rotate(-7deg) scale(1.1); } 80% { transform: rotate(5deg); } }
+@keyframes ubOut { to { opacity: 0; transform: scale(1.5) rotate(10deg); } }
+@keyframes fadeOut { to { opacity: 0; transform: translateY(-20px) rotate(-3deg); } }
+.deliv-stamp { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px; animation: stampIn 1.8s var(--ease) both; }
+.deliv-stamp b { padding: 4px 18px 9px; border: 5px solid var(--sc, var(--green-d)); border-radius: 14px; font: 800 clamp(46px, 15vw, 64px)/1 var(--display); font-stretch: 75%; text-transform: uppercase; color: var(--sc, var(--green-d)); background: rgba(255, 241, 220, .94); transform: rotate(-8deg); white-space: nowrap; }
+.deliv-stamp small { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px 4px; border-radius: 8px; font: 800 16px/1.15 var(--display); font-stretch: 85%; color: var(--cream); background: var(--night); }
+.deliv-stamp small .ic { width: 18px; height: 18px; }
+.pops .deliv-stamp { top: 40px; }
+@keyframes stampIn { 0% { opacity: 0; transform: scale(2.4) rotate(-14deg); } 12% { opacity: 1; transform: scale(.96); } 20% { transform: scale(1); } 85% { opacity: 1; } 100% { opacity: 0; transform: translateY(-30px); } }
+.impact { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: rgba(255, 250, 240, .78); animation: impactFlash .5s ease-out both; }
+.impact i { position: absolute; left: 50%; top: 70%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 8px solid var(--cream); animation: impactRing .5s var(--ease) both; }
+@keyframes impactFlash { 0%, 22% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes impactRing { 0% { transform: scale(.2); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; border-width: 2px; } }
+.flash { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: var(--fc); opacity: 0; animation: flashIn .4s ease-out both; }
+@keyframes flashIn { 0% { opacity: .38; } 100% { opacity: 0; } }
+.ab-tint { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; }
+.ab-tint.slip { opacity: 1; box-shadow: inset 0 0 80px 24px rgba(255, 138, 76, .45), inset 0 0 200px 60px rgba(62, 230, 240, .18); }
+.ab-tint.mina { opacity: 1; box-shadow: inset 0 0 70px 18px rgba(255, 196, 107, .42); }
+.tutorial.tip b { max-width: 290px; text-align: center; background: var(--amber); }
+.tutorial.tip { bottom: calc(var(--pad-b) + 120px); }
+.tutorial.tip .ic { display: none; }
+.pw.ready { animation: abPulse 1.1s var(--ease) infinite; }
+/* shop: abilities */
+.ab-card { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ab-head { display: grid; grid-template-columns: 54px 1fr; gap: 12px; align-items: center; }
+.ab-head h3 small { font-size: 13px; font-weight: 700; color: var(--ink-2); font-stretch: 85%; }
+.ab-track { display: grid; grid-template-columns: 64px auto 1fr auto; align-items: center; gap: 8px; min-height: 46px; padding-top: 6px; border-top: 2px dashed var(--paper-line); }
+.ab-track .ticks { margin: 0; }
+.ab-track .ticks i.on { background: var(--ac); box-shadow: inset 0 0 0 1.5px rgba(38, 18, 47, .35); }
+.ab-track .stat-line { margin: 0; font-variant-numeric: tabular-nums; }
+.ab-lbl { font: 800 14px/1 var(--display); font-stretch: 80%; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.ab-card.locked .tile { filter: saturate(.25); }
+.ab-lock { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.ab-lock .ic { width: 18px; height: 18px; }
+.char-ab { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 6px; padding: 8px 8px 8px 10px; border-radius: 12px; background: #f7e3c6; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.char-ab > .ic { width: 30px; height: 30px; padding: 4px; border-radius: 50%; color: var(--ink); background: var(--ac); }
+.char-ab b { font: 800 16px/1.1 var(--display); font-stretch: 80%; color: var(--ink); }
+.char-ab small { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.vol-row.off { opacity: .45; }
+@media (prefers-reduced-motion: reduce) {
+  .ab-btn.full, .pw.ready, .deliv.carry > .ic { animation: none !important; }
+  .ab-call, .pc-call, .deliv-stamp, .ub-box, .ub-prize, .impact, .impact i, .flash { animation-name: fadeIn !important; animation-duration: .2s !important; }
+}
 </style>
 </head>
 <body>
@@ -624,6 +711,7 @@ h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; }
       <div class="page-title"><h2>Corner Shop<small>Upgrades last forever. Supplies get used up.</small></h2></div>
       <div class="tabs" role="tablist">
         <button class="tab active" data-shop-tab="upgrades" role="tab">Upgrades</button>
+        <button class="tab" data-shop-tab="abilities" role="tab">Abilities</button>
         <button class="tab" data-shop-tab="items" role="tab">Supplies</button>
       </div>
       <div class="scroll"><div class="list" id="shop-list"></div></div>
@@ -695,6 +783,10 @@ h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; }
   <div class="pops" id="pops"></div>
   <div id="warn-slot"></div>
   <div id="tutorial" class="tutorial" hidden><span class="ic" id="tut-ic"></span><b id="tut-txt"></b></div>
+  <div class="ab-tint" id="ab-tint"></div>
+  <div id="fx-slot"></div>
+  <div class="deliv" id="deliv" role="status" hidden><span class="ic" data-icon="deliver"></span><span class="deliv-body"><b id="deliv-txt">Door 0 m</b><span class="deliv-bar"><i></i></span></span><b class="deliv-t" id="deliv-t"></b><span class="deliv-lanes" id="deliv-lanes" aria-hidden="true"></span></div>
+  <button id="btn-ability" class="ab-btn" aria-label="Courier ability"><span class="ab-ring" aria-hidden="true"></span><span class="ab-core"><span class="ic" id="ab-ic"></span></span><span class="ab-name" id="ab-name">Ability</span></button>
 </div>
 
 <section id="pause" class="overlay" hidden>

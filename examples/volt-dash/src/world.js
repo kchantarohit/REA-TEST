@@ -413,7 +413,7 @@ export function createWorld(scene, renderer) {
     vent: toonMaterial({ color: '#3a3448' }),
     ao: new MeshBasicMaterial({ map: aoTexture(), transparent: true, depthWrite: false, color: '#000000', opacity: 1 }),
     arch: toonMaterial({ color: '#2a2048' }),
-    archGlow: glow('#45f3ff'),
+    archGlow: glow('#2a9aa3'), // v6: dimmer, so arches passing overhead do not flash across the HUD band
     sand: toonMaterial({ color: '#c8643a' }),
     sand2: toonMaterial({ color: '#a84a2c' }),
     sandCap: toonMaterial({ color: '#e89a5a' }),

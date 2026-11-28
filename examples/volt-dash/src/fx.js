@@ -243,6 +243,34 @@ export function createFx(scene) {
       spawn(glow, x, y, z, r(-0.3, 0.3), r(-0.3, 0.3), r(-0.3, 0.3), r(0.12, 0.22), 0.14, 0.02, '#ffd84a', { anchor: 0, drag: 2 });
       return true;
     },
+    // ---------- v6 (same two pooled systems: no new draw calls) ----------
+    /** A burst that stays on the road (world-anchored): smashed obstacles, Spark Storm showers. */
+    pop(x, y, z, color, n = 14, up = 5) {
+      const m = Math.max(3, Math.round(n * Math.max(0.35, rate)));
+      for (let i = 0; i < m; i++) {
+        const a = r(0, Math.PI * 2);
+        spawn(i % 2 ? glow : soft, x + r(-0.4, 0.4), y + r(0, 0.8), z + r(-0.4, 0.4), Math.cos(a) * r(1, 4), r(2, up + 2), Math.sin(a) * r(0.5, 2.5), r(0.4, 0.75), r(0.14, 0.24), 0.05, i % 3 ? color : '#fff1dc', { grav: 14, drag: 0.8, anchor: 1, alpha: 1 });
+      }
+    },
+    /** Stomp shockwave: a rolling wall of dust and sparks down a lane, from z0 to z0 - len. */
+    wave(x, z0, len, color) {
+      z0 = Math.min(z0, -4); // start a few metres ahead
+      const m = Math.max(10, Math.round(48 * Math.max(0.35, rate)));
+      for (let i = 0; i < m; i++) {
+        const z = z0 - (i / m) * len;
+        // rides along with the runner (anchor 0) and rolls away up the lane, so it never rushes into the lens
+        spawn(soft, x + r(-0.9, 0.9), 0.15, z, r(-1.5, 1.5), r(2, 5), -r(4, 10), r(0.45, 0.7), 0.45, 1.1, color, { grav: 6, drag: 2, anchor: 0, alpha: 0.85 });
+        spawn(glow, x + r(-0.8, 0.8), 0.2, z, r(-2, 2), r(2, 6), -r(4, 10), r(0.3, 0.5), 0.3, 0.06, '#ffd27a', { grav: 10, drag: 1, anchor: 0 });
+      }
+    },
+    /** Impact ring at the runner (crash hit-stop, drone block): reads in a still frame. */
+    ring(x, y, z, color, n = 26) {
+      const m = Math.max(10, Math.round(n * Math.max(0.5, rate)));
+      for (let i = 0; i < m; i++) {
+        const a = (i / m) * Math.PI * 2;
+        spawn(glow, x, y, z, Math.cos(a) * 7, Math.sin(a) * 7, 0, 0.32, 0.3, 0.12, color, { drag: 4, anchor: 0, alpha: 1 });
+      }
+    },
     /** Speed lines: k 0..1 (0 hides them). worldV is the road speed. */
     speedLines(dt, k, worldV, camX) {
       lineK += (k - lineK) * Math.min(1, dt * 4);

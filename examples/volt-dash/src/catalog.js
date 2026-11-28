@@ -22,7 +22,7 @@ export const UPGRADES = {
   drone: { name: 'Buddy Drone', desc: 'Grabs Sparks in the other lanes and blocks one hit.', color: '#c8ff4a', dur: [15, 17, 19, 21, 23, 26] },
 };
 // v6: the top two steps cost more (v5: 2,000 / 2,800), so good players stop maxing out in days
-export const UPGRADE_COST = [300, 650, 1250, 2400, 3800]; // index = current level - 1 (tuned with scripts/sim.mjs)
+export const UPGRADE_COST = [300, 650, 1250, 3200, 6000]; // index = current level - 1 (tuned with scripts/sim.mjs)
 export const upgradeCost = (level) => (level >= MAX_UPGRADE ? null : UPGRADE_COST[level - 1]);
 
 /** Consumables bought in the shop and toggled in the pre-run loadout. */
@@ -71,14 +71,14 @@ export const activeCombos = (on) => POWER_COMBOS.filter((c) => on.has(c.a) && on
 export const ABILITIES = {
   rio: { name: 'Rush Hour', sub: 'Smash through barriers, gates and crates', color: '#3ee6f0', dur: [5, 5.5, 6, 6.6, 7.2], desc: 'A sprint that smashes through barriers, gates, lasers and crates. Pods still need dodging.' },
   mina: { name: 'Shortcut', sub: 'Follow the glowing path', color: '#ffc46b', dur: [6, 6.6, 7.2, 7.9, 8.6], desc: 'A glowing path marks the safest lane ahead, and every Spark flies to you.' },
-  tomas: { name: 'Shoulder Barge', sub: 'Burst through the next 3 obstacles', color: '#ff9a3c', dur: [3, 3, 4, 4, 5], desc: 'Burst through the next obstacles of any kind (3, rising to 5).' },
+  tomas: { name: 'Shoulder Barge', sub: 'Burst through the next 3 obstacles', color: '#ff9a3c', dur: [3, 4, 5, 6, 7], desc: 'Burst through the next obstacles of any kind (3, rising to 7 with training).' },
   esme: { name: 'Spark Storm', sub: 'Every obstacle turns to Sparks', color: '#ff4f7b', dur: [130, 145, 160, 175, 190], desc: 'Every obstacle in sight bursts into a shower of Sparks (reach grows with level).' },
   noor: { name: 'Air Time', sub: 'Double jump and glide', color: '#b58cff', dur: [6, 6.6, 7.2, 7.9, 8.6], desc: 'Double jump in the air and float down slowly.' },
   oskar: { name: 'Rubber Stamp', sub: 'Clank frozen. 2x score', color: '#7fe0b8', dur: [8, 8.8, 9.6, 10.5, 11.5], desc: 'Stamps Clank to a standstill (any attack is cancelled) and doubles your score.' },
   juno: { name: 'Slipstream', sub: 'Time slows down', color: '#ff8a4c', dur: [4, 4.4, 4.8, 5.3, 5.8], desc: 'Time runs at half speed. The music drops with it.' },
 };
 export const ABILITY_LEVELS = 5;
-export const ABILITY_COST = [700, 1500, 2800, 4500]; // index = current level - 1, per track
+export const ABILITY_COST = [800, 2200, 4800, 8500]; // index = current level - 1, per track
 export const abilityCost = (level) => (level >= ABILITY_LEVELS ? null : ABILITY_COST[level - 1]);
 /** Meter points a full charge needs at charge-rate level 1..5. */
 export const ABILITY_NEED = [100, 91, 83, 76, 70];

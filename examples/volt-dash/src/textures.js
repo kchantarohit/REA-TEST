@@ -231,3 +231,50 @@ export function bestTexture(meters) {
     g.fillText(`${Math.floor(meters).toLocaleString('en-US')} m`, w / 2, 66);
   });
 }
+
+/** v6: a cardboard parcel face with tape and a big "?" (road Mystery Parcel) or a route label (delivery). */
+export const parcelTexture = (label = '') =>
+  make(128, 128, (g, w, h) => {
+    g.fillStyle = label || '#d99a5e';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(38,18,47,.18)';
+    g.fillRect(0, 0, w, 6);
+    g.fillRect(0, h - 6, w, 6);
+    g.fillStyle = '#fff1dc';
+    g.fillRect(w / 2 - 11, 0, 22, h);
+    g.fillStyle = '#26122f';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '800 64px Bricolage, system-ui, sans-serif';
+    if (!label) g.fillText('?', w / 2, h / 2 + 4);
+    else {
+      g.fillStyle = '#ff4f7b';
+      g.beginPath();
+      g.roundRect(18, 40, w - 36, 48, 8);
+      g.fill();
+      g.fillStyle = '#fff1dc';
+      g.font = '800 26px Bricolage, system-ui, sans-serif';
+      g.fillText('VOLT', w / 2, 65);
+    }
+  });
+
+/** v6: the drop-off door panel: warm light, a "DROP" stamp and an arrow. */
+export const doorTexture = () =>
+  make(128, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, 'rgba(255,216,74,.95)');
+    gr.addColorStop(1, 'rgba(255,138,76,.65)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#26122f';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '800 38px Bricolage, system-ui, sans-serif';
+    g.fillText('DROP', w / 2, 52);
+    g.beginPath();
+    g.moveTo(w / 2, 200);
+    g.lineTo(w / 2 - 34, 140);
+    g.lineTo(w / 2 + 34, 140);
+    g.closePath();
+    g.fill();
+  });

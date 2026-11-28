@@ -15,6 +15,12 @@
 //    any speed or frame rate, always a safe lane or action, quiet stretches really are empty,
 //    never on top of a set piece), the input buffer, coyote time and jump arc, weekly
 //    challenges, Route Pass rewards paying exactly once, the rival race and v4 -> v5 migration.
+//  - v6: every new pickup (and the delivery parcel) sits in a lane free of obstacles, zipline
+//    landings are always on an empty stretch and never under a set piece or a drop-off, the
+//    drop-off door gets a clean row, kite / zip landing lanes are clear, Mina's path only uses
+//    passable lanes, Rio's sprint keeps the 2-lane-change reaction margin at every stage,
+//    ability charge time, upgrades and purchases, combos, delivery timers, attacks while carrying,
+//    the two-finger tap (never a swipe), and v5 -> v6 migration.
 import assert from 'node:assert/strict';
 import * as T from '../src/track.js';
 import * as C from '../src/catalog.js';
@@ -27,6 +33,8 @@ import * as SP from '../src/setpieces.js';
 import { RACE, raceStep } from '../src/rival.js';
 import { QUALITY_IDS, TIERS, detectQuality, normQuality, pixelRatio } from '../src/quality.js';
 import { CHASE, createChase } from '../src/chase.js';
+import { createInput } from '../src/input.js';
+import { V5_KEY } from '../src/save.js';
 
 const SEEDS = 300;
 const R = 0.35; // pickup radius used for overlap checks
@@ -297,15 +305,15 @@ assert.ok(minLetterGap >= T.LETTER_EVERY - 15, `letter slots only ${minLetterGap
   const o = openSave(store);
   assert.equal(o.migrated, 'v2', 'v2 save wins over stale v1 keys');
   const d = o.data;
-  assert.equal(d.v, 5);
+  assert.equal(d.v, 6);
   for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone']) assert.equal(d[k], v2save[k], `v2 ${k} carries over`);
-  assert.deepEqual(d.upgrades, v2save.upgrades);
+  assert.deepEqual(d.upgrades, { ...v2save.upgrades, zip: 1, kite: 1, stomp: 1, drone: 1 }, 'v6 power-ups start at level 1');
   assert.deepEqual(d.items, { ...v2save.items, scooter: 0 });
   assert.deepEqual(d.chars, { rio: 2, tomas: 1, oskar: 5 }, 'owned/upgraded characters map to couriers');
   assert.equal(d.selected, 'oskar');
   assert.deepEqual(d.missions, v2save.missions);
   assert.deepEqual(d.daily, v2save.daily);
-  assert.deepEqual(d.settings, v2save.settings);
+  assert.deepEqual(d.settings, { ...v2save.settings, sfxVol: 80, musicVol: 80 });
   assert.equal(d.loadout.headstart, false);
   assert.equal(d.stats.runs, 12, 'run counter seeds lifetime stats');
   assert.deepEqual(d.outfits.rio, { own: [0], sel: 0 });
@@ -315,7 +323,7 @@ assert.ok(minLetterGap >= T.LETTER_EVERY - 15, `letter slots only ${minLetterGap
   // v1 straight to v3
   const v1only = openSave(mem({ 'voltdash.best': '900', 'voltdash.cells': '50' }));
   assert.equal(v1only.migrated, 'v1');
-  assert.equal(v1only.data.v, 5);
+  assert.equal(v1only.data.v, 6);
   assert.equal(v1only.data.best, 900);
   assert.equal(v1only.data.cells, 50);
   assert.deepEqual(v1only.data.chars, { rio: 1 });
@@ -429,7 +437,7 @@ assert.ok(minLetterGap >= T.LETTER_EVERY - 15, `letter slots only ${minLetterGap
   for (const id of ['first', 'crosstown', 'onfire', 'swept', 'skyway']) assert.ok(ids.includes(id), `${id} unlocks`);
   assert.ok(!ids.includes('untouch'));
   assert.equal(M.checkAchievements(S).length, 0, 'achievements pay out once');
-  assert.ok(C.ACHIEVEMENTS.length >= 10 && C.ACHIEVEMENTS.length <= 15);
+  assert.ok(C.ACHIEVEMENTS.length >= 10 && C.ACHIEVEMENTS.length <= 20);
   assert.equal(new Set(C.ACHIEVEMENTS.map((a) => a.id)).size, C.ACHIEVEMENTS.length);
 }
 
@@ -450,10 +458,10 @@ assert.ok(minLetterGap >= T.LETTER_EVERY - 15, `letter slots only ${minLetterGap
   const o = openSave(store);
   assert.equal(o.migrated, 'v3', 'v3 save wins over an older v2 save');
   const d = o.data;
-  assert.equal(d.v, 5);
+  assert.equal(d.v, 6);
   for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone', 'runs', 'selected']) assert.equal(d[k], v3save[k], `v3 ${k} carries over`);
   assert.deepEqual(d.chars, v3save.chars);
-  assert.deepEqual(d.upgrades, v3save.upgrades);
+  assert.deepEqual(d.upgrades, { ...v3save.upgrades, zip: 1, kite: 1, stomp: 1, drone: 1 });
   assert.deepEqual(d.items, v3save.items);
   assert.deepEqual(d.outfits.rio, v3save.outfits.rio);
   assert.deepEqual(d.outfits.esme, v3save.outfits.esme);
@@ -810,9 +818,11 @@ let attackChecks = 0;
   const o = openSave(store);
   assert.equal(o.migrated, 'v4', 'v4 save wins over an older v3 save');
   const d = o.data;
-  assert.equal(d.v, 5);
+  assert.equal(d.v, 6);
   for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone', 'runs', 'selected']) assert.equal(d[k], v4save[k], `v4 ${k} carries over`);
-  for (const k of ['chars', 'upgrades', 'items', 'missions', 'daily', 'word', 'ach', 'settings']) assert.deepEqual(d[k], v4save[k], `v4 ${k} carries over`);
+  for (const k of ['chars', 'items', 'missions', 'daily', 'word', 'ach']) assert.deepEqual(d[k], v4save[k], `v4 ${k} carries over`);
+  assert.deepEqual(d.upgrades, { ...v4save.upgrades, zip: 1, kite: 1, stomp: 1, drone: 1 });
+  assert.deepEqual(d.settings, { ...v4save.settings, sfxVol: 80, musicVol: 80 });
   assert.deepEqual(d.outfits.mina, v4save.outfits.mina);
   assert.equal(d.stats.bestMeters, 3100, 'the ghost line starts from the v4 best distance');
   assert.equal(d.settings.quality, 'high', 'a v4 graphics choice is kept');
@@ -828,6 +838,269 @@ let attackChecks = 0;
   assert.deepEqual(h.skins, { own: [0, 3], sel: 0 });
 }
 
+// ---------- v6: new pickups, ziplines, deliveries, abilities, combos, input, migration ----------
+let v6 = { zips: 0, parcels: 0, drops: 0, powers: {}, perRun: [], landings: 0, paths: 0 };
+{
+  for (let seed = 1; seed <= 150; seed++) {
+    const gen = T.createGenerator(seed * 7 + 1);
+    let s = T.START_S;
+    const zipLand = [];
+    let nextParcel = 800 + (seed % 5) * 120;
+    let dropWant = Infinity;
+    let pending = 'none';
+    let n2000 = 0;
+    for (let i = 0; s < T.STAGE_LEN * 6; i++) {
+      if (pending === 'none' && s > nextParcel) {
+        gen.parcel(s + 180);
+        pending = 'parcel';
+      }
+      const row = gen.next(s);
+      const where = `v6 seed ${seed} row ${i} (s=${row.s.toFixed(0)})`;
+      if (row.power) {
+        v6.powers[row.power.kind] = (v6.powers[row.power.kind] || 0) + 1;
+        if (row.s < 2000) n2000++;
+        assert.ok(!row.obstacles.some((o) => o.lane === row.power.lane || T.meetLane(o) === row.power.lane), `${where}: power-up shares a lane with an obstacle`);
+        assert.ok(!row.cells.some((c) => c.lane === row.power.lane && c.y < T.ZIP_Y), `${where}: power-up on a Spark line`);
+      }
+      for (const [a, b, z] of zipLand) {
+        if (row.s < b && row.end > a) {
+          assert.equal(row.obstacles.length, 0, `${where}: obstacle on the landing stretch of the cable at ${z.toFixed(0)}`);
+          assert.ok(!row.piece, `${where}: set piece on a zipline landing`);
+          v6.landings++;
+        }
+      }
+      if (row.zip) {
+        v6.zips++;
+        assert.equal(row.power?.kind, 'zip', `${where}: a cable always has its hook`);
+        assert.equal(row.power.lane, row.zip.lane, `${where}: hook sits under its cable`);
+        assert.ok(row.zip.s1 - row.zip.s0 >= 4.5 * T.stageCap(row.stage), `${where}: cable too short`);
+        for (const c of row.cells) if (c.y > T.ZIP_Y + 0.5) assert.ok(c.y > T.POD_H + 0.8 && c.lane === row.zip.lane, 'Spark river rides along the cable, above everything');
+        zipLand.push([...T.zipLanding(row.zip.s1, T.stageCap(row.stage)), row.zip.s1]);
+      }
+      if (row.parcel) {
+        v6.parcels++;
+        assert.equal(pending, 'parcel');
+        assert.ok(!row.piece, `${where}: parcel inside a set piece`);
+        assert.ok(!row.obstacles.some((o) => o.lane === row.parcel.lane || T.meetLane(o) === row.parcel.lane), `${where}: parcel shares a lane with an obstacle`);
+        assert.ok(row.power?.lane !== row.parcel.lane && row.letter?.lane !== row.parcel.lane && row.gem?.lane !== row.parcel.lane, `${where}: parcel on another pickup`);
+        assert.ok(!zipLand.some(([, b]) => row.s < b), `${where}: parcel under a live cable`);
+        dropWant = row.s + 300 + (seed % 3) * 100;
+        gen.dropoff(dropWant);
+        pending = 'drop';
+      }
+      if (row.drop) {
+        v6.drops++;
+        assert.equal(pending, 'drop');
+        assert.ok(row.s >= dropWant && row.s < dropWant + 750, // a set piece in the way pushes it past (the clock gets the extra time)
+          `${where}: drop-off placed ${row.s - dropWant} m late`);
+        assert.equal(row.obstacles.length, 0, `${where}: the drop-off row must be clean`);
+        assert.ok(!row.piece, `${where}: drop-off inside a set piece`);
+        assert.ok(!zipLand.some(([, b, z]) => row.s < b && row.s > z - 400), `${where}: drop-off under a cable`);
+        assert.ok(!row.power || row.power.lane !== row.drop.lane);
+        pending = 'none';
+        nextParcel = row.s + 1200;
+      }
+      if (pending === 'drop' && row.zip) assert.fail(`${where}: a cable while a drop-off is pending`);
+      s = row.nextS;
+    }
+    v6.perRun.push(n2000);
+  }
+  for (const k of T.POWER_KINDS) assert.ok(v6.powers[k] > 0, `power-up ${k} never spawns`);
+  assert.ok(v6.zips > 30 && v6.parcels > 100 && v6.drops >= v6.parcels - 150, `zips ${v6.zips}, parcels ${v6.parcels}, drops ${v6.drops}`);
+  v6.perRun.sort((a, b) => a - b);
+  v6.median = v6.perRun[v6.perRun.length >> 1];
+  assert.ok(v6.median >= 6 && v6.median <= 10, `a 2,000 m run sees ${v6.median} power-ups (want 6-10)`);
+
+  // landing chooser and Mina's path, on real generated rows
+  const gen = T.createGenerator(99);
+  const live = [];
+  for (let s = T.START_S, i = 0; i < 2000; i++) {
+    const row = gen.next(s);
+    live.push(...row.obstacles);
+    s = row.nextS;
+  }
+  for (let d = 200; d < 40000; d += 37) {
+    const cap = T.stageCap(T.stageAt(d));
+    const near = live.filter((o) => o.s > d - 60 && o.s < d + 200);
+    for (const lane of [0, 1, 2]) {
+      const l = T.landingLane(near, d, lane, T.LAND_SECS * cap + 6);
+      if (l >= 0) assert.ok(T.laneClear(near, l, d - 1, d + T.LAND_SECS * cap + 6, d), 'landing lane is clear');
+    }
+    const path = T.safePath(near, d, 1, 90);
+    for (const q of path) {
+      const row = near.filter((o) => Math.round(o.s) === q.s);
+      assert.ok(T.passableLanes(row).includes(q.lane), `Shortcut path at ${q.s} uses a blocked lane`);
+      v6.paths++;
+    }
+  }
+  // falling from a glide or a cable takes less time than the landing grace
+  let y = T.ZIP_Y;
+  let vy = 0;
+  let tf = 0;
+  while (y > 0) {
+    vy -= FEELM.gravityAt(vy, T.GRAVITY) * 0.001;
+    y += vy * 0.001;
+    tf += 0.001;
+  }
+  assert.ok(tf < 0.6, `a drop from the cable takes ${tf.toFixed(2)} s (grace 0.6 s)`);
+  v6.fall = tf;
+}
+{
+  // abilities: one per courier, upgrades escalate, purchases validate
+  for (const c of C.CHARACTERS) {
+    const a = C.ABILITIES[c.id];
+    assert.ok(a && a.name && a.color && a.dur.length === C.ABILITY_LEVELS, `${c.id} has an ability`);
+    for (let l = 1; l < C.ABILITY_LEVELS; l++) assert.ok(a.dur[l] >= a.dur[l - 1], `${c.id} duration never drops`);
+    assert.ok(a.dur[C.ABILITY_LEVELS - 1] > a.dur[0]);
+  }
+  assert.equal(C.ABILITIES.tomas.dur[0], 3, 'Shoulder Barge bursts through 3 obstacles');
+  assert.equal(C.ABILITIES.rio.dur[0], 5);
+  assert.equal(C.ABILITIES.oskar.dur[0], 8);
+  assert.equal(C.ABILITIES.juno.dur[0], 4);
+  for (let l = 1; l < C.ABILITY_LEVELS; l++) assert.ok(C.ABILITY_NEED[l] < C.ABILITY_NEED[l - 1] && C.abilityCost(l + 1) > C.abilityCost(l) || l === C.ABILITY_LEVELS - 1);
+  assert.equal(C.abilityCost(C.ABILITY_LEVELS), null);
+  // "about 25-35 s of decent play" fills a level-1 meter. Decent play (BALANCE.md): 6 Sparks/s,
+  // a trick every 3 s, a near-miss every 15 s, Shook Clank every 40 s.
+  const perSec = 6 * C.CHARGE.spark + C.CHARGE.trick / 3 + C.CHARGE.near / 15 + C.CHARGE.shook / 40;
+  v6.charge = C.ABILITY_NEED[0] / perSec;
+  assert.ok(v6.charge >= 25 && v6.charge <= 35, `a full meter takes ${v6.charge.toFixed(1)} s`);
+  const S = defaults();
+  assert.equal(M.buyAbility(S, 'mina', 'dur').reason, 'locked', 'train only hired couriers');
+  assert.equal(M.buyAbility(S, 'rio', 'dur').reason, 'funds');
+  S.cells = 1e6;
+  assert.equal(M.buyAbility(S, 'rio', 'nope').reason, 'unknown');
+  for (let l = 1; l < C.ABILITY_LEVELS; l++) assert.ok(M.buyAbility(S, 'rio', 'dur').ok && M.buyAbility(S, 'rio', 'rate').ok);
+  assert.equal(M.buyAbility(S, 'rio', 'dur').reason, 'max');
+  assert.equal(S.cells, 1e6 - 2 * C.ABILITY_COST.reduce((a, b) => a + b, 0), 'each step charged once');
+  const ab = M.ability(S, 'rio');
+  assert.ok(ab.dur === C.ABILITIES.rio.dur[4] && ab.need === C.ABILITY_NEED[4] && ab.lvDur === 5);
+  assert.ok(M.badges(defaults(), '2026-11-28').shop === false);
+  // Rio's sprint and the other speed changes keep the reaction margin between rows
+  assert.ok(T.MIN_GAP_TIME / C.RUSH_MUL >= 2 * T.LANE_TIME + 0.3 - 1e-9, `Rush Hour rows only ${(T.MIN_GAP_TIME / C.RUSH_MUL).toFixed(2)} s apart`);
+  v6.rushGap = T.MIN_GAP_TIME / C.RUSH_MUL;
+  // power-up upgrades: four new tracks on the same cost curve
+  for (const k of ['zip', 'kite', 'stomp', 'drone']) assert.ok(C.UPGRADES[k] && C.UPGRADES[k].dur.length === C.MAX_UPGRADE);
+  assert.equal(C.UPGRADES.stomp.dur[0], 10);
+  assert.equal(C.UPGRADES.drone.dur[0], 15);
+  assert.equal(C.UPGRADES.kite.dur[0], 6);
+  assert.equal(C.UPGRADES.zip.dur[0], 5);
+  assert.ok(C.UPGRADE_COST[0] === 300 && C.UPGRADE_COST[4] > 2800, 'early steps unchanged, late steps cost more');
+  // the road Mystery Parcel: mostly power-ups, sometimes Gems, rarely a jackpot
+  const tally = { power: 0, gems: 0, jackpot: 0 };
+  for (let i = 0; i < 10000; i++) {
+    const p = C.rollRoadParcel(i / 10000, (i * 7919 % 10000) / 10000);
+    if (p.power) {
+      tally.power++;
+      assert.ok(C.UPGRADES[p.power], 'parcel power-up is a real one');
+      assert.notEqual(p.power, 'zip', 'no cable-less zipline from a parcel');
+    } else if (p.jackpot) tally.jackpot++;
+    else tally.gems++;
+  }
+  assert.ok(tally.power > 6500 && tally.gems > 1500 && tally.jackpot > 400 && tally.jackpot < 1000, JSON.stringify(tally));
+  // combos
+  assert.ok(C.POWER_COMBOS.length >= 3);
+  const names = C.POWER_COMBOS.map((c) => c.name);
+  for (const n of ['Vortex', 'Double Shift', 'Sky Sweep']) assert.ok(names.includes(n), `combo ${n}`);
+  assert.deepEqual(C.activeCombos(new Set(['magnet', 'hyper'])).map((c) => c.id), ['vortex']);
+  assert.deepEqual(C.activeCombos(new Set(['magnet'])), []);
+  for (const c of C.POWER_COMBOS) assert.ok((c.a in C.UPGRADES) && (c.b in C.UPGRADES));
+  // delivery timers are generous at any speed (speed only rises during a trip)
+  for (const v of [T.SPEED_MIN * FEELM.FEEL.speed.min, 30, T.SPEED_MAX * FEELM.FEEL.speed.max]) {
+    for (const dist of C.DELIVERY.DIST) assert.ok(C.DELIVERY.timer(dist, v) >= dist / v + 5, 'delivery timer leaves slack');
+  }
+  assert.ok(C.DELIVERY.sparks(1) > 0 && C.DELIVERY.perfect(1) > 0 && C.DELIVERY.EVERY[0] >= 45 && C.DELIVERY.EVERY[1] <= 70);
+  // Clank attacks a bit more often while carrying, never under 18 s apart
+  for (let st = 1; st <= 10; st++) assert.ok(A.attackInterval(st, 0) * A.ATTACK.CARRY >= 18 && A.ATTACK.CARRY < 1);
+  const rndA = T.mulberry32(5);
+  const pa = A.planAttack({ d: 1000, stage: 3, rnd: () => 0.5, often: true });
+  const pb = A.planAttack({ d: 1000, stage: 3, rnd: () => 0.5 });
+  assert.ok(pa.sHit < pb.sHit && rndA() >= 0, 'carrying brings the next attack closer');
+  // trophies and weekly challenges
+  for (const id of ['signed', 'express', 'scratch', 'showtime', 'couple']) assert.ok(C.ACHIEVEMENTS.some((a) => a.id === id));
+  for (const k of ['deliveries', 'abilities', 'pcombos']) assert.ok(k in C.WEEKLY_TYPES);
+  const W = defaults();
+  const run = M.applyRun(W, { score: 1, meters: 900, cells: 50, gems: 0, stats: { deliveries: 2, perfect: 1, abilities: 3, pcombos: 1 } });
+  assert.ok(W.stats.deliveries === 2 && W.stats.perfect === 1 && W.stats.abilities === 3 && W.stats.pcombos === 1);
+  assert.ok(run.unlocked.some((a) => a.id === 'signed'), 'first delivery trophy');
+  assert.ok(run.xp === C.runXp(900, 50, 2) && run.xp > C.runXp(900, 50), 'deliveries pay XP');
+  assert.ok(C.passRunXp({ deliveries: 2 }) > C.passRunXp({}));
+}
+{
+  // input: the two-finger tap fires the ability and never a swipe; one swipe is still one lane
+  const fake = () => {
+    const h = {};
+    return { addEventListener: (t, f) => (h[t] = f), fire: (t, e) => h[t]({ preventDefault() {}, ...e }) };
+  };
+  const touch = (id, x, y) => ({ identifier: id, clientX: x, clientY: y });
+  const got = [];
+  const sf = fake();
+  createInput(sf, (a) => got.push(a), () => 22);
+  sf.fire('touchstart', { changedTouches: [touch(1, 100, 500)], touches: [touch(1, 100, 500)], timeStamp: 0 });
+  sf.fire('touchstart', { changedTouches: [touch(2, 260, 500)], touches: [touch(1, 100, 500), touch(2, 260, 500)], timeStamp: 80 });
+  sf.fire('touchmove', { changedTouches: [touch(2, 200, 505)], timeStamp: 120 });
+  sf.fire('touchmove', { changedTouches: [touch(1, 160, 500)], timeStamp: 130 });
+  sf.fire('touchend', { changedTouches: [touch(2, 200, 505)], touches: [touch(1, 160, 500)], timeStamp: 150 });
+  sf.fire('touchend', { changedTouches: [touch(1, 160, 500)], touches: [], timeStamp: 160 });
+  assert.deepEqual(got, ['ability'], 'two-finger tap = ability, no swipe');
+  sf.fire('touchstart', { changedTouches: [touch(3, 100, 500)], touches: [touch(3, 100, 500)], timeStamp: 1000 });
+  sf.fire('touchmove', { changedTouches: [touch(3, 40, 500)], timeStamp: 1030 });
+  sf.fire('touchmove', { changedTouches: [touch(3, -60, 500)], timeStamp: 1060 });
+  sf.fire('touchend', { changedTouches: [touch(3, -60, 500)], touches: [], timeStamp: 1080 });
+  assert.deepEqual(got, ['ability', 'left'], 'a long swipe is one lane');
+  // a second thumb after a swipe already fired is a new swipe, not the ability
+  sf.fire('touchstart', { changedTouches: [touch(4, 100, 500)], touches: [touch(4, 100, 500)], timeStamp: 2000 });
+  sf.fire('touchmove', { changedTouches: [touch(4, 160, 500)], timeStamp: 2020 });
+  sf.fire('touchstart', { changedTouches: [touch(5, 260, 500)], touches: [touch(4, 160, 500), touch(5, 260, 500)], timeStamp: 2060 });
+  sf.fire('touchmove', { changedTouches: [touch(5, 260, 440)], timeStamp: 2090 });
+  sf.fire('touchend', { changedTouches: [touch(5, 260, 440)], touches: [touch(4, 160, 500)], timeStamp: 2100 });
+  assert.deepEqual(got, ['ability', 'left', 'right', 'up'], 'alternating thumbs still swipe');
+  // two fingers far apart in time are two taps, not the ability
+  sf.fire('touchstart', { changedTouches: [touch(6, 100, 500)], touches: [touch(6, 100, 500)], timeStamp: 3000 });
+  sf.fire('touchstart', { changedTouches: [touch(7, 260, 500)], touches: [touch(6, 100, 500), touch(7, 260, 500)], timeStamp: 3600 });
+  assert.equal(got.filter((a) => a === 'ability').length, 1, 'slow second finger is not a two-finger tap');
+}
+{
+  // save v5 -> v6: everything carries; abilities start untrained; volume sliders default to 80
+  const v5save = {
+    v: 5, best: 15100, cells: 22000, gems: 60, level: 13, xp: 20, tutorialDone: true, runs: 140,
+    settings: { sound: true, music: false, vibe: true, quality: 'medium' },
+    items: { headstart: 2, revive: 1, booster: 0, scooter: 1, mystery: 2 },
+    upgrades: { magnet: 6, spring: 4, shield: 5, x2: 3, hyper: 6 },
+    chars: { rio: 5, mina: 3, juno: 1 }, selected: 'juno', outfits: { juno: { own: [0, 1], sel: 1 } },
+    missions: { tier: 9, progress: [1, 2, 3], claimed: [true, false, false] },
+    daily: { last: '2026-11-27', streak: 6 }, word: { day: '2026-11-28', got: [true, true, false, false, false], claimed: false },
+    stats: { runs: 140, meters: 220000, bestMeters: 6100, near: 410, shook: 70, pieces: 52, rivals: 9 }, ach: ['first', 'crew'],
+    pass: { xp: 33000, paid: 30 }, weekly: { week: '2026-11-23', progress: [3, 1, 0, 0, 2], claimed: [true, false, false, false, false] }, skins: { own: [0, 1, 2, 3], sel: 2 },
+  };
+  const store = mem({ [V5_KEY]: JSON.stringify(v5save), [V4_KEY]: '{"best": 2}' });
+  const o = openSave(store);
+  assert.equal(o.migrated, 'v5', 'v5 save wins over an older v4 save');
+  const d = o.data;
+  assert.equal(d.v, 6);
+  for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone', 'runs', 'selected']) assert.equal(d[k], v5save[k], `v5 ${k} carries over`);
+  for (const k of ['chars', 'items', 'missions', 'daily', 'word', 'ach', 'pass', 'weekly', 'skins']) assert.deepEqual(d[k], v5save[k], `v5 ${k} carries over`);
+  assert.deepEqual(d.upgrades, { ...v5save.upgrades, zip: 1, kite: 1, stomp: 1, drone: 1 });
+  assert.deepEqual(d.settings, { ...v5save.settings, sfxVol: 80, musicVol: 80 });
+  assert.deepEqual(d.outfits.juno, v5save.outfits.juno);
+  assert.equal(d.stats.near, 410);
+  assert.equal(d.stats.deliveries, 0);
+  assert.deepEqual(d.abil.juno, { dur: 1, rate: 1 });
+  assert.equal(d.tips.ability, false);
+  assert.ok(store.m.has(SAVE_KEY) && store.m.has(V5_KEY), 'v6 written, v5 kept for older APKs');
+  assert.equal(openSave(store).migrated, '', 'v5 migration runs once');
+  assert.deepEqual(openSave(store).data, d, 'migrated v6 save round-trips');
+  assert.equal(openSave(mem({ [V5_KEY]: '{bad', [V4_KEY]: JSON.stringify(v5save) })).data.best, 0, 'a corrupt v5 save starts fresh (older saves untouched)');
+  // the whole chain still lands on v6
+  assert.equal(openSave(mem({ [V4_KEY]: JSON.stringify({ ...v5save, v: 4 }) })).data.v, 6);
+  assert.equal(openSave(mem({ 'voltdash.best': '77' })).data.v, 6);
+  const h = sanitize({ abil: { rio: { dur: 99, rate: -3 }, nope: { dur: 2 } }, tips: { ability: 'yes' }, settings: { sfxVol: 250, musicVol: 'x' } });
+  assert.deepEqual(h.abil.rio, { dur: C.ABILITY_LEVELS, rate: 1 });
+  assert.ok(!('nope' in h.abil));
+  assert.equal(h.tips.ability, false);
+  assert.equal(h.settings.sfxVol, 100);
+  assert.equal(h.settings.musicVol, 80);
+}
+
 console.log(
   `selfcheck ok: ${rows} rows over ${SEEDS} seeds x ${STAGES} stages; every row passable at meet ` +
     `(max ${maxBlocked} blocked lanes, ${walls} full-width walls); ${laserChecks} laser timing samples; ` +
@@ -835,5 +1108,9 @@ console.log(
     `${letters} letter slots (none inside obstacles); chase, combo, word, outfit and achievement checks passed; ` +
     `v4: quality tiers + auto-detect, crew.glb (${crewTris.join('/')} tris) and licences checked; ` +
     `v5: ${pieceRows} set-piece rows (${chainedRows} chained roofs) passable, ${attackChecks} attack timings (min warning ${minWarn.toFixed(2)} s, all survivable), ` +
-    `quiet stretches empty, feel/coyote/buffer, weekly challenges, Route Pass pays once, rival race, v1/v2/v3/v4 -> v5 migration`,
+    `quiet stretches empty, feel/coyote/buffer, weekly challenges, Route Pass pays once, rival race; ` +
+    `v6: ${Object.entries(v6.powers).map(([k, n]) => `${k} ${n}`).join(', ')} power-ups, never inside obstacles (median ${v6.median} per 2,000 m); ` +
+    `${v6.zips} ziplines with ${v6.landings} empty landing rows (drop ${v6.fall.toFixed(2)} s < 0.6 s grace); ${v6.parcels} parcels and ${v6.drops} clean drop-off rows; ` +
+    `${v6.paths} Shortcut path steps passable; full ability meter in ${v6.charge.toFixed(1)} s of decent play; Rush Hour rows ${v6.rushGap.toFixed(2)} s apart; ` +
+    `abilities, combos, road parcel odds, delivery timers, attacks while carrying, two-finger tap, v1/v2/v3/v4/v5 -> v6 migration`,
 );

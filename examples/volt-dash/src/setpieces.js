@@ -214,7 +214,8 @@ export function compilePiece(piece, s0, stage, cap, minGap) {
       } else if (k === 's') {
         line(lane, s + 1, end - 1, CELL_Y);
       } else if (k === 'S') {
-        line(lane, s + 0.8, end - 0.8, CELL_Y, 1.7);
+        // v6: a two-row river (staggered left/right), so it reads as a river, not a thin line
+        for (let p = s + 0.8, i = 0; p <= end - 0.8 + 1e-6; p += 1.7, i++) cells.push({ lane, s: p, y: CELL_Y + (i % 2) * 0.25, dx: i % 2 ? 0.42 : -0.42 });
       } else if (k === 'A') {
         for (let mid = s + 5; mid <= end - 5; mid += 11) arc(lane, mid, CELL_Y, 1.5);
       }

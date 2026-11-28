@@ -4,6 +4,10 @@
 // (s = distance along the road); render z = -(s - d), with the hero fixed at z = 0.
 // v5: Clank's thrown crates, the red lane highlights of his attack telegraphs, the glowing
 // personal-best ghost line, and row events (set-piece starts, the scripted sweep) for main.js.
+// v6: the four new power-up tokens and the road Mystery Parcel (each with its own silhouette and
+// a tall light column so it reads from far down the road), zipline cables, the glowing delivery
+// parcel and its drop-off door, Mina's Shortcut path (one instanced draw), a landing marker
+// under Clank's flying crate, and helpers to burst or convert obstacles.
 import {
   AdditiveBlending,
   DoubleSide,
@@ -45,6 +49,7 @@ import {
   SLIDER_LEN,
   START_S,
   TELEGRAPH,
+  CABLE_Y,
   createGenerator,
   laneX,
   laserOn,
@@ -55,7 +60,7 @@ import {
 } from './track.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { bestTexture, crateTexture, gapTexture, letterTexture, panelTexture, stripeTexture } from './textures.js';
+import { bestTexture, crateTexture, doorTexture, gapTexture, letterTexture, panelTexture, parcelTexture, stripeTexture } from './textures.js';
 import { aoTexture } from './citytex.js';
 import { addInk, glow, toonMaterial } from './toon.js';
 
@@ -63,7 +68,8 @@ const SPAWN_AHEAD = 165;
 const KEEP_BEHIND = 12;
 const MAX_CELLS = 320;
 const SPARK_SCALE = new Vector3(1.15, 1.15, 1.15);
-export const POWER_COLORS = { magnet: '#ff3d6e', spring: '#4dff88', shield: '#4dc3ff', x2: '#ffb02e', hyper: '#b36bff' };
+export const POWER_COLORS = { magnet: '#ff3d6e', spring: '#4dff88', shield: '#4dc3ff', x2: '#ffb02e', hyper: '#b36bff', zip: '#3ee6f0', kite: '#7dffcf', stomp: '#ff8a2b', drone: '#c8ff4a', parcel: '#e0a060' };
+const PATH_N = 20; // Shortcut path chevrons
 
 /**
  * @typedef {import('./track.js').Obstacle & {mesh: Group}} LiveObstacle
@@ -189,6 +195,7 @@ export function createEntities(scene) {
     if (kind === 'crate') {
       const body = new Group();
       addInk(body.add(new Mesh(geo.crate, crateMat)).children[0]);
+      body.scale.set(1.25, 1.15, 1.25); // v6: bigger on screen (the hitbox is the lane, unchanged)
       g.add(body);
       g.userData.body = body;
     } else if (kind === 'barrier') {
@@ -275,6 +282,10 @@ export function createEntities(scene) {
     return g;
   }
 
+  const beamGeo = new CylinderGeometry(0.16, 0.42, 8, 8, 1, true).translate(0, 3.6, 0);
+  const beamMats = {};
+  const parcelMats = toonMaterial({ map: parcelTexture() });
+  const tapeMat = toonMaterial({ color: '#fff1dc' });
   function buildPower(kind) {
     const g = new Group();
     const color = POWER_COLORS[kind];
@@ -301,6 +312,40 @@ export function createEntities(scene) {
       }
     } else if (kind === 'shield') {
       g.add(new Mesh(new IcosahedronGeometry(0.26, 0), core));
+    } else if (kind === 'zip') {
+      // a carabiner hook: open ring plus a straight gate bar
+      const hook = new Mesh(new TorusGeometry(0.2, 0.06, 8, 18, Math.PI * 1.5), core);
+      hook.rotation.z = Math.PI * 0.75;
+      g.add(hook, new Mesh(new CylinderGeometry(0.05, 0.05, 0.42, 6).translate(0.2, 0, 0), core));
+    } else if (kind === 'kite') {
+      // a diamond kite with a tail
+      const sh = new Shape();
+      sh.moveTo(0, 0.34);
+      sh.lineTo(0.24, 0.04);
+      sh.lineTo(0, -0.3);
+      sh.lineTo(-0.24, 0.04);
+      sh.closePath();
+      g.add(new Mesh(new ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false }).translate(0, 0, -0.03), core));
+      g.add(new Mesh(new BoxGeometry(0.04, 0.3, 0.04).translate(0, -0.45, 0), core));
+    } else if (kind === 'stomp') {
+      // a chunky boot: shaft plus a long sole
+      g.add(new Mesh(new BoxGeometry(0.2, 0.32, 0.2).translate(-0.06, 0.08, 0), core));
+      g.add(new Mesh(new BoxGeometry(0.42, 0.13, 0.22).translate(0.04, -0.12, 0), core));
+    } else if (kind === 'drone') {
+      // a disc body with four rotor rings
+      g.add(new Mesh(new CylinderGeometry(0.14, 0.17, 0.09, 12), core));
+      for (const [x, z] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
+        const r = new Mesh(new TorusGeometry(0.09, 0.025, 6, 12), core);
+        r.rotation.x = Math.PI / 2;
+        r.position.set(x, 0.04, z);
+        g.add(r);
+      }
+    } else if (kind === 'parcel') {
+      // the road Mystery Parcel: a cardboard box with a "?" label (no ring, so it reads as a box)
+      g.children[0].visible = false;
+      const box = new Mesh(new RoundedBoxGeometry(0.62, 0.52, 0.62, 2, 0.05), parcelMats);
+      g.add(box);
+      g.add(new Mesh(new BoxGeometry(0.64, 0.53, 0.12), tapeMat));
     } else {
       const ball = new SphereGeometry(0.13, 12, 8);
       for (const x of [-0.14, 0.14]) {
@@ -309,7 +354,25 @@ export function createEntities(scene) {
         g.add(b);
       }
     }
-    for (const c of g.children.slice(1)) addInk(c);
+    if (kind !== 'parcel') {
+      // v6: merge the token's parts into one mesh (one draw + one ink hull instead of up to ten)
+      const parts = g.children.slice(1);
+      const geos = parts.map((c) => {
+        c.updateMatrix();
+        const q = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()).applyMatrix4(c.matrix);
+        for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
+        return q;
+      });
+      for (const c of parts) g.remove(c);
+      const merged = new Mesh(mergeGeometries(geos), core);
+      g.add(merged);
+      addInk(merged, undefined, smoothCopy(merged.geometry));
+    } else for (const c of g.children.slice(1)) addInk(c);
+    // v6: a tall light column in the pickup's colour, readable from far down the road
+    const col = new Mesh(beamGeo, beamMats[kind] || (beamMats[kind] = new MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false })));
+    col.renderOrder = 3;
+    g.add(col);
+    g.userData.beam = col;
     scene.add(g);
     return g;
   }
@@ -383,7 +446,93 @@ export function createEntities(scene) {
   /** @type {{type: string, s: number, id?: string, end?: number}[]} */
   const events = [];
 
-  const pools = { crate: [], barrier: [], gate: [], pod: [], roller: [], slider: [], laser: [], gap: [], magnet: [], spring: [], shield: [], x2: [], hyper: [], gem: [], letter: [] };
+  // ---------- v6 ----------
+  // zipline: two anchor posts (merged) and a glowing cable stretched along the road
+  const cableMat = glow('#3ee6f0');
+  const postMat = toonMaterial({ color: '#3a3358' });
+  const postGeo = new BoxGeometry(0.22, CABLE_Y + 0.4, 0.22).translate(LANE_W / 2 + 0.05, (CABLE_Y + 0.4) / 2, 0);
+  const armGeo = new BoxGeometry(LANE_W / 2 + 0.2, 0.14, 0.14).translate(LANE_W / 4, CABLE_Y + 0.2, 0);
+  const anchorGeo = mergeGeometries([postGeo, armGeo]);
+  const cableGeo = new CylinderGeometry(0.04, 0.04, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -0.5);
+  function buildZip() {
+    const g = new Group();
+    const a = new Mesh(anchorGeo, postMat);
+    const b = new Mesh(anchorGeo, postMat);
+    addInk(a);
+    addInk(b);
+    const cable = new Mesh(cableGeo, cableMat);
+    cable.position.y = CABLE_Y;
+    g.add(a, b, cable);
+    Object.assign(g.userData, { a, b, cable });
+    scene.add(g);
+    return g;
+  }
+  // delivery parcel: a glowing taped box under a gold light column
+  const delivMat = toonMaterial({ map: parcelTexture('#ffc46b'), emissive: '#7a4a10', emissiveIntensity: 0.5 });
+  const delivBeam = new MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false });
+  function buildDelivery() {
+    const g = new Group();
+    const box = new Mesh(new RoundedBoxGeometry(0.8, 0.62, 0.8, 2, 0.06), delivMat);
+    addInk(box);
+    const ring = new Mesh(geo.ring, glow('#ffd84a'));
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.setScalar(1.5);
+    ring.position.y = -0.85;
+    const beam = new Mesh(new CylinderGeometry(0.35, 0.75, 16, 10, 1, true).translate(0, 7.5, 0), delivBeam);
+    beam.renderOrder = 3;
+    g.add(box, ring, beam);
+    g.userData.box = box;
+    scene.add(g);
+    return g;
+  }
+  // drop-off door: a frame over one lane, a glowing door panel, a sign and a tall beacon
+  const doorMat = new MeshBasicMaterial({ map: doorTexture(), transparent: true, opacity: 0.85, side: DoubleSide, depthWrite: false });
+  const frameMat = toonMaterial({ color: '#ffc46b', emissive: '#ffc46b', emissiveIntensity: 0.35 });
+  function buildDoor() {
+    const g = new Group();
+    const w = LANE_W - 0.2;
+    const frame = new Mesh(mergeGeometries([
+      new BoxGeometry(0.24, 3.9, 0.3).translate(-w / 2, 1.95, 0),
+      new BoxGeometry(0.24, 3.9, 0.3).translate(w / 2, 1.95, 0),
+      new BoxGeometry(w + 0.24, 0.34, 0.34).translate(0, 4.0, 0),
+    ]), frameMat);
+    addInk(frame);
+    const panel = new Mesh(new PlaneGeometry(w - 0.2, 3.7).translate(0, 1.85, 0), doorMat);
+    panel.renderOrder = 2;
+    const beam = new Mesh(new CylinderGeometry(0.3, 0.9, 18, 10, 1, true).translate(0, 9, 0), delivBeam);
+    beam.renderOrder = 3;
+    const floor = new Mesh(new PlaneGeometry(w, 10).rotateX(-Math.PI / 2).translate(0, 0.03, 5), new MeshBasicMaterial({ color: '#ffc46b', transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+    g.add(frame, panel, beam, floor);
+    Object.assign(g.userData, { panel, floor });
+    scene.add(g);
+    return g;
+  }
+  // Mina's Shortcut: glowing chevrons on the lane to be in (one instanced draw)
+  const pathMat = new MeshBasicMaterial({ color: '#fff6d8', transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false });
+  // a chevron: two flat bars meeting at a point up the road
+  const chev = (sx) => new PlaneGeometry(0.42, 1.5).rotateX(-Math.PI / 2).rotateY(-sx * 0.75).translate(sx * 0.34, 0.035, 0.18); // points up the road
+  const pathGeo = mergeGeometries([chev(1), chev(-1)]);
+  const pathMesh = new InstancedMesh(pathGeo, pathMat, PATH_N);
+  pathMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  pathMesh.frustumCulled = false;
+  pathMesh.count = 0;
+  pathMesh.renderOrder = 1;
+  scene.add(pathMesh);
+  /** @type {{s: number, lane: number}[]} */
+  let path = [];
+  // a red landing ring where Clank's crate will come down (it read as a speck in v5)
+  const markMat = new MeshBasicMaterial({ color: '#ff2a3c', transparent: true, opacity: 0.8, blending: AdditiveBlending, depthWrite: false });
+  const mark = new Mesh(new TorusGeometry(0.95, 0.12, 6, 28).rotateX(Math.PI / 2), markMat);
+  mark.visible = false;
+  scene.add(mark);
+  /** @type {{lane: number, s0: number, s1: number, mesh: Group}[]} */
+  const zips = [];
+  /** @type {{lane: number, s: number, y: number, mesh: Group}[]} */
+  const parcels = [];
+  /** @type {{lane: number, s: number, mesh: Group, done: boolean}[]} */
+  const drops = [];
+
+  const pools = { zipline: [], delivery: [], door: [], zip: [], kite: [], stomp: [], drone: [], parcel: [], crate: [], barrier: [], gate: [], pod: [], roller: [], slider: [], laser: [], gap: [], magnet: [], spring: [], shield: [], x2: [], hyper: [], gem: [], letter: [] };
   /** @type {LiveObstacle[]} */
   const obstacles = [];
   /** @type {LiveCell[]} */
@@ -400,7 +549,7 @@ export function createEntities(scene) {
   let nextS = START_S;
 
   function acquire(key) {
-    const m = pools[key].pop() || (key === 'gem' ? buildGem() : key === 'letter' ? buildLetter() : key in POWER_COLORS ? buildPower(key) : build(key));
+    const m = pools[key].pop() || (key === 'gem' ? buildGem() : key === 'letter' ? buildLetter() : key === 'zipline' ? buildZip() : key === 'delivery' ? buildDelivery() : key === 'door' ? buildDoor() : key in POWER_COLORS ? buildPower(key) : build(key));
     m.visible = true;
     return m;
   }
@@ -423,8 +572,11 @@ export function createEntities(scene) {
     }
     for (const c of row.cells) {
       if (cells.length >= MAX_CELLS) break;
-      cells.push({ s: c.s, x: laneX(c.lane), y: c.y, pulled: false, px: 0, py: 0, pz: 0 });
+      cells.push({ s: c.s, x: laneX(c.lane) + (c.dx || 0), y: c.y, pulled: false, px: 0, py: 0, pz: 0 });
     }
+    if (row.zip) zips.push({ ...row.zip, mesh: acquire('zipline') });
+    if (row.parcel) parcels.push({ ...row.parcel, mesh: acquire('delivery') });
+    if (row.drop) drops.push({ ...row.drop, mesh: acquire('door'), done: false });
     if (row.power) powers.push({ ...row.power, mesh: acquire(row.power.kind) });
     if (row.gem) gems.push({ ...row.gem, mesh: acquire('gem') });
     const ch = row.letter && !letters.length ? letterFor() : null;
@@ -443,6 +595,15 @@ export function createEntities(scene) {
     for (const g of gems) release('gem', g.mesh);
     for (const l of letters) release('letter', l.mesh);
     letters.length = 0;
+    for (const z of zips) release('zipline', z.mesh);
+    for (const p of parcels) release('delivery', p.mesh);
+    for (const p of drops) release('door', p.mesh);
+    zips.length = 0;
+    parcels.length = 0;
+    drops.length = 0;
+    path = [];
+    pathMesh.count = 0;
+    mark.visible = false;
     events.length = 0;
     warn.lanes = [];
     for (const w of warnPlanes) w.visible = false;
@@ -475,6 +636,13 @@ export function createEntities(scene) {
   }
 
   const m4 = new Matrix4();
+  const _s = new Vector3();
+  /** Drop obstacle i (release its mesh). */
+  function removeObstacle(i) {
+    release(obstacles[i].kind, obstacles[i].mesh);
+    obstacles[i] = obstacles[obstacles.length - 1];
+    obstacles.pop();
+  }
 
   return {
     obstacles,
@@ -483,7 +651,59 @@ export function createEntities(scene) {
     gems,
     letters,
     events,
+    zips,
+    parcels,
+    drops,
     clear,
+    removeObstacle,
+    /** v6: drop the obstacle object `ob` if it is still live; returns whether it was. */
+    removeOb(ob) {
+      const i = obstacles.indexOf(ob);
+      if (i < 0) return false;
+      removeObstacle(i);
+      return true;
+    },
+    /** v6: a burst of Sparks scattered over a lane at track s (Spark Storm, Rush smashes). */
+    addCells(x, s, n, y0 = 0.75) {
+      for (let k = 0; k < n && cells.length < MAX_CELLS; k++) {
+        cells.push({ s: s - 1 + (k % 4) * 1.1, x: x + ((k * 0.37) % 1 - 0.5) * 1.1, y: y0 + (k % 3) * 0.42, pulled: false, px: 0, py: 0, pz: 0 });
+      }
+    },
+    /** v6: a cable placed by hand (debug / screens only): no quiet landing behind it. */
+    addZip(lane, s0, s1) {
+      const z = { lane, s0, s1, mesh: acquire('zipline') };
+      zips.push(z);
+      return z;
+    },
+    removeParcel(i) {
+      release('delivery', parcels[i].mesh);
+      parcels.splice(i, 1);
+    },
+    removeDrop(i) {
+      release('door', drops[i].mesh);
+      drops.splice(i, 1);
+    },
+    /** v6 delivery requests, passed to the generator (rows not generated yet). */
+    requestParcel(s) {
+      gen?.parcel(s);
+    },
+    requestDrop(s) {
+      gen?.dropoff(s);
+    },
+    cancelDelivery() {
+      gen?.cancelDelivery();
+      for (let i = parcels.length - 1; i >= 0; i--) this.removeParcel(i);
+    },
+    /** Screens only: the Shortcut path's live instances. */
+    debugPath: () => ({ count: pathMesh.count, visible: pathMesh.visible, path: path.length, m: Array.from(pathMesh.instanceMatrix.array.slice(0, 16)) }),
+    /** Screens only: a pooled mesh for a hand-placed parcel or door. */
+    debugMesh(key) {
+      return acquire(key);
+    },
+    /** v6 Mina's Shortcut path ({s, lane} per row ahead), or [] to hide it. */
+    setPath(list) {
+      path = list;
+    },
     /** Keep a stretch free of obstacles (rows not generated yet). */
     quiet(from, to) {
       gen?.quiet(from, to);
@@ -556,6 +776,14 @@ export function createEntities(scene) {
       for (let i = letters.length - 1; i >= 0; i--) {
         if (letters[i].s < d - 4) removeLetter(i);
       }
+      for (let i = zips.length - 1; i >= 0; i--) {
+        if (zips[i].s1 < d - KEEP_BEHIND) {
+          release('zipline', zips[i].mesh);
+          zips.splice(i, 1);
+        }
+      }
+      for (let i = parcels.length - 1; i >= 0; i--) if (parcels[i].s < d - 4) this.removeParcel(i);
+      for (let i = drops.length - 1; i >= 0; i--) if (drops[i].s < d - KEEP_BEHIND) this.removeDrop(i);
     },
     removeCell,
     removeLetter,
@@ -586,11 +814,16 @@ export function createEntities(scene) {
           const z = -(ob.s - d);
           const t = ob.fly ? Math.min(1, (time - ob.fly.t0) / ob.fly.dur) : 1;
           if (t < 1) {
-            // tumbles out from behind Clank, over the runner, onto its lane
+            // tumbles out from behind Clank, over the runner, onto its lane; a red ring marks the landing spot
+            mark.visible = true;
+            mark.position.set(laneX(ob.lane), 0.05, z - CRATE_LEN / 2);
+            mark.scale.setScalar(1.6 - 0.6 * t);
+            markMat.opacity = 0.5 + 0.4 * Math.abs(Math.sin(time * 14));
             const e = t * (2 - t);
             ob.mesh.position.set(ob.fly.x + (laneX(ob.lane) - ob.fly.x) * e, Math.sin(t * Math.PI) * 6, 5 + (z - 5) * e);
             u.body.rotation.set(t * 7, t * 3, t * 2);
           } else {
+            mark.visible = false;
             ob.mesh.position.set(laneX(ob.lane), 0, z);
             u.body.rotation.set(0, 0.12, 0);
           }
@@ -642,6 +875,50 @@ export function createEntities(scene) {
       for (const p of powers) {
         p.mesh.position.set(laneX(p.lane), p.y + Math.sin(time * 3) * 0.15, -(p.s - d));
         p.mesh.rotation.y = time * 2.2;
+        // a bigger token far away so its silhouette reads, and the light column fades as it nears
+        const ahead = p.s - d;
+        p.mesh.scale.setScalar(ahead > 40 ? 1.45 : 1 + 0.45 * Math.max(0, (ahead - 12) / 28));
+        p.mesh.userData.beam.material.opacity = ahead < 14 ? Math.max(0, (ahead - 4) / 10) * 0.5 : 0.5;
+      }
+      for (const z of zips) {
+        const u = z.mesh.userData;
+        const z0 = -(z.s0 - d);
+        z.mesh.position.set(laneX(z.lane), 0, 0);
+        u.a.position.z = z0;
+        u.b.position.z = -(z.s1 - d);
+        u.b.rotation.y = Math.PI; // the end post stands on the other kerb side
+        // the cable is drawn from the rider's hands forward: the stretch behind them would pass right under the lens
+        const c0 = Math.max(z.s0, d + 0.3);
+        u.cable.position.set(0, CABLE_Y, -(c0 - d));
+        u.cable.scale.z = Math.max(0.01, z.s1 - c0);
+      }
+      for (const p of parcels) {
+        p.mesh.position.set(laneX(p.lane), p.y + Math.sin(time * 3) * 0.18, -(p.s - d));
+        p.mesh.userData.box.rotation.y = time * 1.8;
+        p.mesh.scale.setScalar(p.s - d > 40 ? 1.6 : 1 + 0.6 * Math.max(0, (p.s - d - 12) / 28)); // reads from far away
+      }
+      for (const p of drops) {
+        p.mesh.position.set(laneX(p.lane), 0, -(p.s - d));
+        p.mesh.userData.panel.material.opacity = 0.6 + 0.3 * Math.sin(time * 5);
+      }
+      let pn = 0;
+      if (path.length) {
+        // a trail of chevrons every 3.4 m from the runner up the road, in the lane to be in for the next row
+        let qi = 0;
+        for (let k = 0; k < PATH_N; k++) {
+          const ahead = 4 + k * 3.4;
+          while (qi < path.length - 1 && path[qi].s - d < ahead - 1) qi++;
+          if (path[qi].s - d < ahead - 1) break;
+          m4.makeTranslation(laneX(path[qi].lane), 0, -ahead);
+          m4.scale(_s.set(1, 1, 1).multiplyScalar(1 + Math.min(1, ahead / 60)));
+          pathMesh.setMatrixAt(pn++, m4);
+        }
+      }
+      pathMesh.count = pn;
+      pathMesh.visible = pn > 0;
+      if (pn) {
+        pathMesh.instanceMatrix.needsUpdate = true;
+        pathMat.opacity = 0.55 + 0.35 * Math.abs(Math.sin(time * 6));
       }
       for (const g of gems) {
         g.mesh.position.set(laneX(g.lane), g.y + Math.sin(time * 3 + 1) * 0.15, -(g.s - d));
