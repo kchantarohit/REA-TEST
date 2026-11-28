@@ -2,6 +2,8 @@
 // Sparks (one InstancedMesh of inked 3D bolts), gems, power-up tokens and daily-word letter
 // tokens. v4: cel-shaded materials, rounded shapes and ink hulls on everything you dodge or grab. Positions live in track space
 // (s = distance along the road); render z = -(s - d), with the hero fixed at z = 0.
+// v5: Clank's thrown crates, the red lane highlights of his attack telegraphs, the glowing
+// personal-best ghost line, and row events (set-piece starts, the scripted sweep) for main.js.
 import {
   AdditiveBlending,
   DoubleSide,
@@ -28,6 +30,8 @@ import {
 import {
   BARRIER_D,
   BARRIER_H,
+  CRATE_H,
+  CRATE_LEN,
   GAP_LEN,
   GATE_BOTTOM,
   GATE_D,
@@ -51,7 +55,7 @@ import {
 } from './track.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { gapTexture, letterTexture, panelTexture, stripeTexture } from './textures.js';
+import { bestTexture, crateTexture, gapTexture, letterTexture, panelTexture, stripeTexture } from './textures.js';
 import { aoTexture } from './citytex.js';
 import { addInk, glow, toonMaterial } from './toon.js';
 
@@ -158,12 +162,14 @@ export function createEntities(scene) {
     gap: new PlaneGeometry(LANE_W + 0.1, GAP_LEN).rotateX(-Math.PI / 2).translate(0, 0.02, -GAP_LEN / 2),
     gapEdge: new BoxGeometry(LANE_W + 0.1, 0.08, 0.26),
     gem: new OctahedronGeometry(0.34, 0).scale(1, 1.25, 1),
+    crate: new RoundedBoxGeometry(1.5, CRATE_H, CRATE_LEN, 2, 0.08).translate(0, CRATE_H / 2, -CRATE_LEN / 2),
   };
+  const crateMat = toonMaterial({ map: crateTexture() });
 
   // soft contact shadow under every obstacle, so nothing floats on the asphalt
   const aoMat = new MeshBasicMaterial({ map: aoTexture(), transparent: true, depthWrite: false, color: '#000000' });
   const aoGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const AO = { barrier: [2.6, 1.0, 0], gate: [2.6, 0.9, 0], roller: [2.2, 2.2, -ROLLER_LEN / 2], slider: [2.6, SLIDER_LEN + 0.6, -SLIDER_LEN / 2], laser: [2.4, 0.9, 0], pod: [2.7, POD_LEN + 0.8, -POD_LEN / 2] };
+  const AO = { crate: [2.2, 1.8, -CRATE_LEN / 2], barrier: [2.6, 1.0, 0], gate: [2.6, 0.9, 0], roller: [2.2, 2.2, -ROLLER_LEN / 2], slider: [2.6, SLIDER_LEN + 0.6, -SLIDER_LEN / 2], laser: [2.4, 0.9, 0], pod: [2.7, POD_LEN + 0.8, -POD_LEN / 2] };
   function build(kind) {
     const g = new Group();
     if (AO[kind]) {
@@ -180,7 +186,12 @@ export function createEntities(scene) {
       g.add(m);
       return m;
     };
-    if (kind === 'barrier') {
+    if (kind === 'crate') {
+      const body = new Group();
+      addInk(body.add(new Mesh(geo.crate, crateMat)).children[0]);
+      g.add(body);
+      g.userData.body = body;
+    } else if (kind === 'barrier') {
       addInk(add(geo.bar, barMat));
       add(geo.barLeg, metal, -0.8);
       add(geo.barLeg, metal, 0.8);
@@ -337,7 +348,34 @@ export function createEntities(scene) {
     return g;
   }
 
-  const pools = { barrier: [], gate: [], pod: [], roller: [], slider: [], laser: [], gap: [], magnet: [], spring: [], shield: [], x2: [], hyper: [], gem: [], letter: [] };
+  // attack telegraph: a pulsing red strip on each threatened lane (one shared material)
+  const warnLaneMat = new MeshBasicMaterial({ color: '#ff2a3c', transparent: true, opacity: 0.4, blending: AdditiveBlending, depthWrite: false });
+  const warnGeo = new PlaneGeometry(LANE_W - 0.25, 1).rotateX(-Math.PI / 2);
+  const warnPlanes = [0, 1, 2].map(() => {
+    const m = new Mesh(warnGeo, warnLaneMat);
+    m.visible = false;
+    m.renderOrder = 1;
+    scene.add(m);
+    return m;
+  });
+  const warn = { lanes: /** @type {number[]} */ ([]), from: 0, to: 0, follow: false };
+  // personal-best ghost line: a glowing strip across the road plus a sign at the kerb
+  const ghostMat = new MeshBasicMaterial({ color: '#3ee6f0', transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false });
+  const ghost = new Group();
+  const ghostStrip = new Mesh(new PlaneGeometry(LANE_W * 3 + 0.6, 0.5).rotateX(-Math.PI / 2), ghostMat);
+  ghostStrip.position.y = 0.03;
+  ghost.add(ghostStrip);
+  const signMat = new MeshBasicMaterial({ transparent: true });
+  const sign = new Mesh(new PlaneGeometry(2.2, 0.82), signMat);
+  sign.position.set(LANE_W * 1.5 + 1.3, 2.1, 0);
+  ghost.add(sign);
+  ghost.visible = false;
+  scene.add(ghost);
+  let ghostS = -1;
+  /** @type {{type: string, s: number, id?: string, end?: number}[]} */
+  const events = [];
+
+  const pools = { crate: [], barrier: [], gate: [], pod: [], roller: [], slider: [], laser: [], gap: [], magnet: [], spring: [], shield: [], x2: [], hyper: [], gem: [], letter: [] };
   /** @type {LiveObstacle[]} */
   const obstacles = [];
   /** @type {LiveCell[]} */
@@ -364,6 +402,9 @@ export function createEntities(scene) {
   }
 
   function spawnRow(row) {
+    if (row.piece && row.piece.index === 0) events.push({ type: 'piece', id: row.piece.id, s: row.s });
+    if (row.piece && row.piece.index === row.piece.count - 1) events.push({ type: 'pieceEnd', id: row.piece.id, s: row.end });
+    if (row.events) events.push(...row.events);
     for (const ob of row.obstacles) {
       const mesh = acquire(ob.kind);
       if (ob.kind === 'pod') {
@@ -394,6 +435,10 @@ export function createEntities(scene) {
     for (const g of gems) release('gem', g.mesh);
     for (const l of letters) release('letter', l.mesh);
     letters.length = 0;
+    events.length = 0;
+    warn.lanes = [];
+    for (const w of warnPlanes) w.visible = false;
+    ghost.visible = false;
     obstacles.length = 0;
     powers.length = 0;
     gems.length = 0;
@@ -429,15 +474,40 @@ export function createEntities(scene) {
     powers,
     gems,
     letters,
+    events,
     clear,
+    /** Keep a stretch free of obstacles (rows not generated yet). */
+    quiet(from, to) {
+      gen?.quiet(from, to);
+    },
+    /** Clank's barrier smash: a crate tumbles in from behind and lands in `lane` at s. */
+    addCrate(lane, s, time, fromX) {
+      const mesh = acquire('crate');
+      obstacles.push({ kind: 'crate', lane, s, len: CRATE_LEN, ramp: false, mesh, done: false, fly: { t0: time, dur: 0.75, x: fromX } });
+    },
+    /** Red telegraph on `lanes` over [from, to] (follow: relative to the runner instead of the road). */
+    warnLanes(lanes, from, to, follow = false) {
+      Object.assign(warn, { lanes, from, to, follow });
+      warnPlanes.forEach((w, i) => (w.visible = lanes.includes(i)));
+    },
+    /** Personal-best marker at track position s (or off when s <= 0). */
+    setGhost(s, meters) {
+      ghostS = s;
+      if (s > 0) {
+        signMat.map?.dispose();
+        signMat.map = bestTexture(meters);
+        signMat.needsUpdate = true;
+      }
+      ghost.visible = false;
+    },
     /** @param {() => string|null} fn */
     setLetterSource(fn) {
       letterFor = fn;
     },
     /** Start a fresh run with a seeded generator; the first row sits `lead` metres after d0. */
-    reset(seed, d0 = 0, lead = START_S) {
+    reset(seed, d0 = 0, lead = START_S, opts = {}) {
       clear();
-      gen = createGenerator(seed);
+      gen = createGenerator(seed, opts);
       nextS = d0 + lead;
     },
     /** Drop every obstacle in [from, to] (used when reviving). */
@@ -486,8 +556,38 @@ export function createEntities(scene) {
     /** Place meshes for the current track position. */
     sync(d, time) {
       const flash = Math.floor(time * 8) % 2 === 0;
+      if (warn.lanes.length) {
+        const from = warn.follow ? d + warn.from : warn.from;
+        const to = warn.follow ? d + warn.to : warn.to;
+        warnLaneMat.opacity = 0.28 + 0.22 * Math.abs(Math.sin(time * 9));
+        for (const i of warn.lanes) {
+          const w = warnPlanes[i];
+          w.position.set(laneX(i), 0.025, -((from + to) / 2 - d));
+          w.scale.z = Math.max(0.1, to - from);
+        }
+      }
+      const gz = -(ghostS - d);
+      ghost.visible = ghostS > 0 && gz < 4 && gz > -140;
+      if (ghost.visible) {
+        ghost.position.z = gz;
+        ghostMat.opacity = 0.65 + 0.3 * Math.sin(time * 6);
+      }
       for (const ob of obstacles) {
         const u = ob.mesh.userData;
+        if (ob.kind === 'crate') {
+          const z = -(ob.s - d);
+          const t = ob.fly ? Math.min(1, (time - ob.fly.t0) / ob.fly.dur) : 1;
+          if (t < 1) {
+            // tumbles out from behind Clank, over the runner, onto its lane
+            const e = t * (2 - t);
+            ob.mesh.position.set(ob.fly.x + (laneX(ob.lane) - ob.fly.x) * e, Math.sin(t * Math.PI) * 6, 5 + (z - 5) * e);
+            u.body.rotation.set(t * 7, t * 3, t * 2);
+          } else {
+            ob.mesh.position.set(laneX(ob.lane), 0, z);
+            u.body.rotation.set(0, 0.12, 0);
+          }
+          continue;
+        }
         if (ob.kind === 'roller') {
           const rs = rollerS(ob, d);
           ob.mesh.position.set(laneX(ob.lane), 0, -(rs - d));

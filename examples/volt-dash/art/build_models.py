@@ -40,6 +40,9 @@ CREW = {
     'esme': dict(build='slim', sex='f', hair='puff', acc='scarf', bag='hip', top='bomber', legs='leggings', shoe='hightop', beard=False, glasses=False, height=0.97),
     'noor': dict(build='slim', sex='f', hair='wrap', acc='none', bag='sling', top='longsleeve', legs='track', shoe='sneaker', beard=False, glasses=False, height=0.99),
     'oskar': dict(build='lean', sex='m', hair='short', acc='flatcap', bag='satchel', top='postal', legs='trousers', shoe='oxford', beard=True, glasses=True, height=1.0),
+    # v5: Juno (Route Pass tier 30 courier) and Vex (the Rival Dash NPC, not playable)
+    'juno': dict(build='lean', sex='f', hair='twists', acc='none', bag='satchel', top='vest', legs='track', shoe='boot', beard=False, glasses=True, height=1.01),
+    'vex': dict(build='lean', sex='m', hair='shaved', acc='scarf', bag='sling', top='bomber', legs='track', shoe='hightop', beard=False, glasses=True, height=1.02),
 }
 BUILD = {
     'slim': dict(sh=0.165, chest=0.145, waist=0.118, hip=0.15, depth=0.1, arm=0.043, leg=0.072),

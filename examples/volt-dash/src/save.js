@@ -5,15 +5,19 @@
 // migrates once into v4 and is left in place (an older APK reinstalled still finds its own
 // save). v4 only adds the three graphics tiers: a v2/v3 "high" was the old default, not a
 // choice, so it is re-detected for the new heavier High; an explicit "low" is kept.
+// v5 (voltdash.save.v5) adds the Route Pass, weekly challenges and scooter skins; a v4 save
+// migrates as-is (its graphics tier is a real choice). Feel settings live in their own key
+// (feel.js), so tuning the controls never touches progress.
 import { normQuality } from './quality.js';
 import {
-  ACHIEVEMENTS, CHARACTERS, CHAR_MAP, ITEMS, MAX_CHAR_LEVEL, MAX_TIER, MAX_UPGRADE, OUTFIT_PRICE, STARTER, STAT_KEYS, UPGRADES,
+  ACHIEVEMENTS, CHARACTERS, CHAR_MAP, ITEMS, MAX_CHAR_LEVEL, MAX_TIER, MAX_UPGRADE, OUTFIT_PRICE, PASS_TIERS, SKINS, STARTER, STAT_KEYS, UPGRADES,
 } from './catalog.js';
 
-export const SAVE_KEY = 'voltdash.save.v4';
+export const SAVE_KEY = 'voltdash.save.v5';
+export const V4_KEY = 'voltdash.save.v4';
 export const V3_KEY = 'voltdash.save.v3';
 export const V2_KEY = 'voltdash.save.v2';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const V1 = { best: 'voltdash.best', cells: 'voltdash.cells', muted: 'voltdash.muted' };
 
 /** @typedef {ReturnType<typeof defaults>} Save */
@@ -44,6 +48,12 @@ export function defaults() {
     ach: /** @type {string[]} */ ([]),
     tutorialDone: false,
     runs: 0,
+    /** v5 Route Pass: total pass XP and the highest tier already paid out. */
+    pass: { xp: 0, paid: 0 },
+    /** v5 weekly challenges: week key (Monday), progress and claims for its five challenges. */
+    weekly: { week: '', progress: [0, 0, 0, 0, 0], claimed: [false, false, false, false, false] },
+    /** v5 scooter skins: owned indices and the one on the deck. */
+    skins: { own: [0], sel: 0 },
   };
 }
 
@@ -55,7 +65,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** v2 robot ids become courier ids; v3 ids pass through. */
 const mapId = (id) => (typeof id === 'string' ? CHAR_MAP[id] || id : '');
 
-/** Coerce anything (a v2, v3 or v4 object) into a valid v4 Save. */
+/** Coerce anything (a v2, v3, v4 or v5 object) into a valid v5 Save. */
 export function sanitize(raw) {
   const r = obj(raw);
   const d = defaults();
@@ -124,10 +134,23 @@ export function sanitize(raw) {
   for (const k of STAT_KEYS) s.stats[k] = int(sx[k], 0, BIG, 0);
   s.stats.runs = Math.max(s.stats.runs, s.runs); // v2 saves only had the run counter
   s.ach = Array.isArray(r.ach) ? [...new Set(r.ach.filter((id) => ACHIEVEMENTS.some((a) => a.id === id)))] : [];
+  const ps = obj(r.pass);
+  s.pass = { xp: int(ps.xp, 0, BIG, 0), paid: int(ps.paid, 0, PASS_TIERS, 0) };
+  const wk = obj(r.weekly);
+  s.weekly = {
+    week: typeof wk.week === 'string' && DAY.test(wk.week) ? wk.week : '',
+    progress: arr(wk.progress, 5, (v) => int(v, 0, BIG, 0)),
+    claimed: arr(wk.claimed, 5, (v) => bool(v, false)),
+  };
+  const sk = obj(r.skins);
+  const own = Array.isArray(sk.own) ? [...new Set(sk.own.filter((i) => Number.isInteger(i) && i >= 0 && i < SKINS.length))] : [];
+  if (!own.includes(0)) own.unshift(0);
+  own.sort((a, b) => a - b);
+  s.skins = { own, sel: own.includes(sk.sel) ? sk.sel : 0 };
   return s;
 }
 
-/** Build a v4 save from v1's separate keys, or null when there is no v1 data. */
+/** Build a v5 save from v1's separate keys, or null when there is no v1 data. */
 export function migrateV1(getItem) {
   const read = (k) => {
     try {
@@ -157,7 +180,7 @@ export function migrateLegacy(save) {
 
 /**
  * @param {Pick<Storage, 'getItem'|'setItem'>|null} storage
- * @returns {{data: Save, migrated: ''|'v1'|'v2'|'v3', persist: () => boolean, reset: () => void}}
+ * @returns {{data: Save, migrated: ''|'v1'|'v2'|'v3'|'v4', persist: () => boolean, reset: () => void}}
  */
 export function openSave(storage) {
   const get = (k) => {
@@ -176,15 +199,22 @@ export function openSave(storage) {
   };
   /** @type {Save|null} */
   let data = null;
-  /** @type {''|'v1'|'v2'|'v3'} */
+  /** @type {''|'v1'|'v2'|'v3'|'v4'} */
   let migrated = '';
-  const raw4 = get(SAVE_KEY);
-  const raw3 = raw4 == null ? get(V3_KEY) : null;
-  const raw2 = raw4 == null && raw3 == null ? get(V2_KEY) : null;
+  const raw5 = get(SAVE_KEY);
+  const raw4 = raw5 == null ? get(V4_KEY) : null;
+  const raw3 = raw5 == null && raw4 == null ? get(V3_KEY) : null;
+  const raw2 = raw5 == null && raw4 == null && raw3 == null ? get(V2_KEY) : null;
+  const v4 = raw4 != null ? parse(raw4) : null;
   const v3 = raw3 != null ? parse(raw3) : null;
   const v2 = raw2 != null ? parse(raw2) : null;
-  if (raw4 != null) data = parse(raw4) || defaults();
-  else if (v3) {
+  if (raw5 != null) data = parse(raw5) || defaults();
+  else if (v4) {
+    data = v4; // v4 tiers are the same three: keep the player's choice
+    migrated = 'v4';
+  } else if (raw4 != null) {
+    data = defaults(); // a corrupt v4 save: start fresh, leave the older saves untouched
+  } else if (v3) {
     data = migrateLegacy(v3);
     migrated = 'v3';
   } else if (raw3 != null) {

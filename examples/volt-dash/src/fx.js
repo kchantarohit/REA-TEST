@@ -2,10 +2,15 @@
 // sparks with additive blending). Ring-buffer allocation and preallocated typed arrays: no
 // per-frame allocations. Emitters: running dust, landing puff, Clank's brush sparks, pickup
 // bursts, rain splashes and steam vents. Low graphics scales every emitter down.
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, NormalBlending, Points, ShaderMaterial } from 'three';
+// v5: crash debris, the slide trail, puddle splashes, the magnet trail behind pulled Sparks,
+// and speed lines (one LineSegments draw, off on Low). All pooled; nothing allocates per frame.
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, LineBasicMaterial, LineSegments, NormalBlending, Points, ShaderMaterial,
+} from 'three';
 
 const N = 420;
 const _c = new Color();
+const LINES = 36;
 
 function system(additive) {
   const geo = new BufferGeometry();
@@ -59,6 +64,25 @@ export function createFx(scene) {
   const soft = system(false);
   const glow = system(true);
   scene.add(soft.pts, glow.pts);
+  // speed lines: streaks around the road that rush past the camera at high speed
+  const lineGeo = new BufferGeometry();
+  const linePos = new Float32Array(LINES * 6);
+  const lineSeed = new Float32Array(LINES * 3); // x, y, z of each streak's head
+  for (let i = 0; i < LINES; i++) {
+    const side = i % 2 ? 1 : -1;
+    lineSeed[i * 3] = side * (2.6 + Math.random() * 3.4);
+    lineSeed[i * 3 + 1] = 0.4 + Math.random() * 4.6;
+    lineSeed[i * 3 + 2] = -Math.random() * 46;
+  }
+  lineGeo.setAttribute('position', new BufferAttribute(linePos, 3));
+  const lineMat = new LineBasicMaterial({ color: '#fff1dc', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
+  const lines = new LineSegments(lineGeo, lineMat);
+  lines.frustumCulled = false;
+  lines.visible = false;
+  scene.add(lines);
+  let lineK = 0;
+  let trailAcc = 0;
+  let slideAcc = 0;
   let rate = 1;
   let dustAcc = 0;
   let sparkAcc = 0;
@@ -183,6 +207,62 @@ export function createFx(scene) {
         }
       }
     },
+    /** Crash debris: chunky toon bits that tumble with gravity. */
+    debris(x, y, z, color, n = 18) {
+      const m = Math.max(5, Math.round(n * Math.max(0.35, rate)));
+      for (let i = 0; i < m; i++) {
+        const a = r(0, Math.PI * 2);
+        spawn(soft, x, y + r(0.2, 1.2), z, Math.cos(a) * r(2, 6), r(3, 8), Math.sin(a) * r(1, 4) - 3, r(0.6, 1.0), r(0.14, 0.26), 0.08, i % 3 ? color : '#fff1dc', { grav: 22, drag: 0.6, anchor: 0, alpha: 1 });
+      }
+      for (let i = 0; i < m; i++) {
+        spawn(glow, x, y + 0.8, z, r(-5, 5), r(1, 6), r(-4, 2), r(0.2, 0.4), 0.2, 0.04, '#ffd27a', { grav: 10, drag: 1, anchor: 0 });
+      }
+    },
+    /** Slide trail: a low smear of sparks and dust behind a rolling courier. */
+    slide(dt, x, y, color) {
+      slideAcc += dt * 70 * rate;
+      while (slideAcc > 1) {
+        slideAcc -= 1;
+        spawn(glow, x + r(-0.35, 0.35), y + 0.08, r(0.1, 0.5), r(-0.6, 0.6), r(0.4, 1.4), r(1, 3), r(0.15, 0.3), 0.12, 0.03, '#ffd27a', { grav: 6, drag: 1.5 });
+        if (Math.random() < 0.5) spawn(soft, x + r(-0.3, 0.3), y + 0.05, r(0.2, 0.8), r(-0.5, 0.5), r(0.1, 0.4), r(0.5, 1.5), r(0.3, 0.5), 0.14, 0.45, color, { drag: 2, alpha: 0.5 });
+      }
+    },
+    /** Puddle splash (Slick Street, lane changes and landings in the rain). */
+    splash(x, y, k = 1) {
+      const n = Math.round(10 * k * Math.max(0.35, rate));
+      for (let i = 0; i < n; i++) {
+        const a = r(0, Math.PI * 2);
+        spawn(soft, x + Math.cos(a) * 0.3, y + 0.05, Math.sin(a) * 0.3, Math.cos(a) * r(1, 3), r(2, 4.5), Math.sin(a) * r(0.5, 2), r(0.3, 0.5), 0.09, 0.04, '#cfe6ff', { grav: 14, alpha: 0.85 });
+      }
+    },
+    /** Magnet trail: a few glints behind each Spark being pulled in. */
+    trail(dt, x, y, z) {
+      trailAcc += dt * 160 * rate;
+      if (trailAcc < 1) return false;
+      trailAcc -= 1;
+      spawn(glow, x, y, z, r(-0.3, 0.3), r(-0.3, 0.3), r(-0.3, 0.3), r(0.12, 0.22), 0.14, 0.02, '#ffd84a', { anchor: 0, drag: 2 });
+      return true;
+    },
+    /** Speed lines: k 0..1 (0 hides them). worldV is the road speed. */
+    speedLines(dt, k, worldV, camX) {
+      lineK += (k - lineK) * Math.min(1, dt * 4);
+      lines.visible = lineK > 0.02 && rate >= 0.5;
+      if (!lines.visible) return;
+      lineMat.opacity = 0.55 * lineK;
+      const len = 1.5 + worldV * 0.09;
+      for (let i = 0; i < LINES; i++) {
+        const j = i * 3;
+        let z = lineSeed[j + 2] + worldV * 1.4 * dt;
+        if (z > 6) z -= 52;
+        lineSeed[j + 2] = z;
+        const o = i * 6;
+        linePos[o] = linePos[o + 3] = lineSeed[j] + camX;
+        linePos[o + 1] = linePos[o + 4] = lineSeed[j + 1];
+        linePos[o + 2] = z;
+        linePos[o + 5] = z - len;
+      }
+      lineGeo.attributes.position.needsUpdate = true;
+    },
     update(dt, worldV) {
       step(soft, dt, worldV);
       step(glow, dt, worldV);
@@ -190,6 +270,8 @@ export function createFx(scene) {
     clear() {
       soft.life.fill(0);
       glow.life.fill(0);
+      lineK = 0;
+      lines.visible = false;
     },
   };
 }

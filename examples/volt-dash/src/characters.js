@@ -10,7 +10,7 @@
 import {
   BoxGeometry, ConeGeometry, CylinderGeometry, Group, Mesh, MeshLambertMaterial, SphereGeometry, TorusGeometry,
 } from 'three';
-import { CHARACTERS } from './catalog.js';
+import { CHARACTERS, RIVAL } from './catalog.js';
 
 /**
  * @typedef {{lean: number, crashed: boolean, eyesOpen: boolean, time: number, running: boolean, speed: number, vy: number,
@@ -352,7 +352,7 @@ function buildHuman(def) {
  * @returns {Model}
  */
 export function buildModel(id, outfit) {
-  const def = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
+  const def = [...CHARACTERS, RIVAL].find((c) => c.id === id) || CHARACTERS[0];
   const m = buildHuman(def);
   m.setOutfit(outfit || def.outfits[0]);
   return m;

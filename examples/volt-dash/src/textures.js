@@ -191,3 +191,43 @@ export const letterTexture = (ch) =>
     g.textBaseline = 'middle';
     g.fillText(ch, r, r + 5);
   });
+
+/** v5: Clank's debris crate (painted slats with a stencilled arrow). */
+export const crateTexture = () =>
+  make(128, 128, (g, w, h) => {
+    g.fillStyle = '#c98a4a';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#a86a34';
+    for (let y = 0; y < h; y += 32) g.fillRect(0, y + 26, w, 6);
+    g.strokeStyle = '#6a3e1c';
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, w - 10, h - 10);
+    g.beginPath();
+    g.moveTo(10, 10);
+    g.lineTo(w - 10, h - 10);
+    g.stroke();
+    g.fillStyle = '#26122f';
+    g.font = '900 30px Bricolage, system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillText('C-14', w / 2, h / 2 + 10);
+  });
+
+/** v5: the personal-best sign beside the ghost line ("BEST 1,240 m"). */
+export function bestTexture(meters) {
+  return make(256, 96, (g, w, h) => {
+    g.fillStyle = '#fff1dc';
+    g.beginPath();
+    g.roundRect(4, 4, w - 8, h - 8, 18);
+    g.fill();
+    g.strokeStyle = '#3ee6f0';
+    g.lineWidth = 6;
+    g.stroke();
+    g.fillStyle = '#26122f';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '800 26px Bricolage, system-ui, sans-serif';
+    g.fillText('YOUR BEST', w / 2, 30);
+    g.font = '800 38px Bricolage, system-ui, sans-serif';
+    g.fillText(`${Math.floor(meters).toLocaleString('en-US')} m`, w / 2, 66);
+  });
+}

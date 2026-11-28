@@ -5,6 +5,9 @@
 //   close  -> after a stumble it closes in for CLOSE_TIME seconds; another stumble = caught
 //   caught -> lunges onto the runner (also used for the game-over lunge)
 // `gap` is Clank's distance behind the runner in metres (render z = +gap).
+// v5 (Chase 2.0): he also stalks into view while an attack is telegraphed (stalk), surges
+// (a 4 s close-in where one stumble catches you), and Hyper Dash / the scooter shove him far
+// back (push). meter() feeds the HUD's distance-to-Clank bar.
 
 export const CHASE = {
   INTRO_TIME: 2.4,
@@ -14,13 +17,16 @@ export const CHASE = {
   LUNGE: 0.9,
   CLOSE_SPEED: 14, // m/s while closing in
   DROP_SPEED: 3.2, // m/s while falling back
+  STALK: 4.6, // looming just behind while an attack is telegraphed
+  PUSHED: 30, // shoved back by Hyper Dash or the scooter
 };
 
 /** @typedef {'intro'|'away'|'close'|'caught'} ChaseMode */
 
 export function createChase() {
-  const st = { mode: /** @type {ChaseMode} */ ('away'), t: 0, gap: CHASE.FAR };
-  const target = () => (st.mode === 'caught' ? CHASE.LUNGE : st.mode === 'away' ? CHASE.FAR : CHASE.NEAR);
+  const st = { mode: /** @type {ChaseMode} */ ('away'), t: 0, gap: CHASE.FAR, stalk: false, pushT: 0, surge: false };
+  const target = () =>
+    st.mode === 'caught' ? CHASE.LUNGE : st.mode === 'away' ? (st.pushT > 0 ? CHASE.PUSHED : st.stalk ? CHASE.STALK : CHASE.FAR) : CHASE.NEAR;
   return {
     get mode() {
       return st.mode;
@@ -31,18 +37,50 @@ export function createChase() {
     get t() {
       return st.t;
     },
+    /** Inside a surge window (one stumble = caught)? */
+    get surging() {
+      return st.surge && st.mode === 'close';
+    },
+    get pushed() {
+      return st.pushT > 0;
+    },
+    /** Loom into view during an attack telegraph (only while he is away). */
+    stalk(on) {
+      st.stalk = on;
+    },
+    /** Surge: close in for `secs`; a stumble in that window catches the runner. */
+    surge(secs) {
+      st.mode = 'close';
+      st.t = CHASE.CLOSE_TIME - secs;
+      st.surge = true;
+      st.pushT = 0;
+    },
+    /** Hyper Dash / scooter: shove him far back for `secs` (also ends a close-in). */
+    push(secs) {
+      if (st.mode === 'caught') return;
+      st.mode = 'away';
+      st.t = 0;
+      st.surge = false;
+      st.stalk = false;
+      st.pushT = Math.max(st.pushT, secs);
+    },
+    /** 0 (far back) .. 1 (on your heels) for the HUD meter. */
+    meter() {
+      return Math.max(0, Math.min(1, (CHASE.PUSHED - st.gap) / (CHASE.PUSHED - CHASE.NEAR)));
+    },
     /** Run start: Clank is already right behind. */
     start() {
-      Object.assign(st, { mode: 'intro', t: 0, gap: CHASE.NEAR });
+      Object.assign(st, { mode: 'intro', t: 0, gap: CHASE.NEAR, stalk: false, pushT: 0, surge: false });
     },
     /** Menus / revive: gone, no animation. */
     hide() {
-      Object.assign(st, { mode: 'away', t: 0, gap: CHASE.FAR });
+      Object.assign(st, { mode: 'away', t: 0, gap: CHASE.FAR, stalk: false, pushT: 0, surge: false });
     },
     /** After a revive or a shield save: Clank lets go and falls back. */
     release() {
       st.mode = 'away';
       st.t = 0;
+      st.surge = false;
     },
     /**
      * A side bump. First one brings Clank close (warning); a second while close catches you.
@@ -64,12 +102,14 @@ export function createChase() {
       st.t = 0;
     },
     /**
-     * Advance time. Returns 'escaped' on the frame Clank gives up after closing in.
+     * Advance time. Returns 'escaped' on the frame Clank gives up after closing in
+     * ('surged' when that close-in was a surge attack the runner survived).
      * @param {number} dt
-     * @returns {'escaped'|null}
+     * @returns {'escaped'|'surged'|null}
      */
     update(dt) {
       st.t += dt;
+      st.pushT = Math.max(0, st.pushT - dt);
       let ev = null;
       if (st.mode === 'intro' && st.t >= CHASE.INTRO_TIME) {
         st.mode = 'away';
@@ -77,10 +117,11 @@ export function createChase() {
       } else if (st.mode === 'close' && st.t >= CHASE.CLOSE_TIME) {
         st.mode = 'away';
         st.t = 0;
-        ev = 'escaped';
+        ev = st.surge ? 'surged' : 'escaped';
+        st.surge = false;
       }
       const to = target();
-      const rate = to < st.gap ? (st.mode === 'caught' ? CHASE.CLOSE_SPEED * 1.6 : CHASE.CLOSE_SPEED) : CHASE.DROP_SPEED;
+      const rate = to < st.gap ? (st.mode === 'caught' ? CHASE.CLOSE_SPEED * 1.6 : CHASE.CLOSE_SPEED) : st.pushT > 0 ? CHASE.CLOSE_SPEED : CHASE.DROP_SPEED;
       st.gap = to < st.gap ? Math.max(to, st.gap - rate * dt) : Math.min(to, st.gap + rate * dt);
       return ev;
     },

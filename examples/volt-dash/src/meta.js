@@ -2,8 +2,8 @@
 // reward, daily word, achievements, mystery parcel and banking a finished run. Pure (no DOM); every action validates and
 // returns {ok, ...} instead of throwing, so the UI can show an error shake.
 import {
-  ACHIEVEMENTS, CHARACTERS, DAILY, ITEMS, MAX_TIER, OUTFIT_PRICE, UPGRADES, WORD_GEMS, addXp, charById, charUpgradeCost,
-  dailyStatus, missionSet, rollMystery, runXp, upgradeCost, wordOfDay,
+  ACHIEVEMENTS, CHARACTERS, DAILY, ITEMS, MAX_TIER, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, addXp, charById, charUpgradeCost,
+  dailyStatus, missionSet, passTier, rollMystery, runXp, upgradeCost, weeklySet, wordOfDay,
 } from './catalog.js';
 
 /** @typedef {import('./save.js').Save} Save */
@@ -53,6 +53,7 @@ export function openMystery(S, r) {
 export function unlockChar(S, id) {
   const c = CHARACTERS.find((x) => x.id === id);
   if (!c || !c.unlock || S.chars[id]) return { ok: false, reason: 'unknown' };
+  if (c.unlock.pass) return { ok: false, reason: 'pass' }; // joins from the Route Pass only
   if (c.unlock.level && S.level < c.unlock.level) return { ok: false, reason: 'level' };
   if (!pay(S, { cells: c.unlock.cells, gems: c.unlock.gems })) return { ok: false, reason: 'funds' };
   S.chars[id] = 1;
@@ -167,6 +168,7 @@ export function claimMission(S, i) {
   const lv = addXp(S.level, S.xp, m.xp);
   S.level = lv.level;
   S.xp = lv.xp;
+  const pass = addPassXp(S, m.xp);
   let tierUp = false;
   if (S.missions.claimed.every(Boolean)) {
     S.missions.tier = Math.min(MAX_TIER, S.missions.tier + 1);
@@ -174,7 +176,7 @@ export function claimMission(S, i) {
     S.missions.claimed = [false, false, false];
     tierUp = true;
   }
-  return { ok: true, reward: m.reward, xp: m.xp, levelUps: lv.ups, tierUp };
+  return { ok: true, reward: m.reward, xp: m.xp, levelUps: lv.ups, tierUp, pass };
 }
 
 export function claimDaily(S, today) {
@@ -206,6 +208,9 @@ export function applyRun(S, run) {
   S.gems += run.gems;
   S.runs++;
   const xp = runXp(run.meters, run.cells);
+  const passBefore = passTier(S.pass.xp);
+  const pass = addPassXp(S, xp);
+  const week = run.today ? weeklyProgress(S, run.today, run.stats) : [];
   const lv = addXp(S.level, S.xp, xp);
   S.level = lv.level;
   S.xp = lv.xp;
@@ -224,8 +229,106 @@ export function applyRun(S, run) {
   t.caught += r.caught || 0;
   t.scooters += r.scooter || 0;
   t.stage = Math.max(t.stage, r.stage || 1);
+  t.near += r.near || 0;
+  t.shook += r.shook || 0;
+  t.pieces += r.pieces || 0;
+  t.rivals += r.rivals || 0;
   const unlocked = checkAchievements(S);
-  return { xp, levelUps: lv.ups, isBest, newlyDone, unlocked };
+  return { xp, levelUps: lv.ups, isBest, newlyDone, unlocked, pass, passBefore, week };
+}
+
+// ---------- v5: Route Pass ----------
+/** Route Pass state for the UI. */
+export function passStatus(S) {
+  const p = passTier(S.pass.xp);
+  return { ...p, next: p.tier < PASS_TIERS ? PASS_REWARDS[p.tier] : null, done: p.tier >= PASS_TIERS };
+}
+/** Hand out one Route Pass reward. */
+function grantPass(S, r) {
+  grant(S, r);
+  if (r.skin != null && !S.skins.own.includes(r.skin)) {
+    S.skins.own.push(r.skin);
+    S.skins.own.sort((a, b) => a - b);
+    S.skins.sel = r.skin; // a fresh skin goes straight on the scooter
+  }
+  if (r.outfit) {
+    const [id, idx] = r.outfit;
+    const o = S.outfits[id];
+    if (o && !o.own.includes(idx)) {
+      o.own.push(idx);
+      o.own.sort((a, b) => a - b);
+    }
+  }
+  if (r.char && !S.chars[r.char]) S.chars[r.char] = 1;
+}
+/**
+ * Add Route Pass XP and pay every tier reached for the first time. `S.pass.paid` is the
+ * highest tier already paid, so a tier never pays twice (even if XP were re-added).
+ * @returns {{tier: number, reward: object}[]} the tiers paid now
+ */
+export function addPassXp(S, xp) {
+  S.pass.xp += Math.max(0, Math.floor(xp));
+  const { tier } = passTier(S.pass.xp);
+  const paid = [];
+  while (S.pass.paid < tier) {
+    S.pass.paid++;
+    const reward = PASS_REWARDS[S.pass.paid - 1];
+    grantPass(S, reward);
+    paid.push({ tier: S.pass.paid, reward });
+  }
+  return paid;
+}
+/** Equip an owned scooter skin. */
+export function wearSkin(S, i) {
+  if (!S.skins.own.includes(i) || !SKINS[i]) return { ok: false, reason: 'locked' };
+  S.skins.sel = i;
+  return { ok: true };
+}
+
+// ---------- v5: weekly challenges ----------
+/** This week's five challenges with progress; a new week starts fresh. */
+export function weeklyStatus(S, week) {
+  if (S.weekly.week !== week) S.weekly = { week, progress: [0, 0, 0, 0, 0], claimed: [false, false, false, false, false] };
+  return weeklySet(week).map((c, i) => {
+    const p = Math.min(c.target, S.weekly.progress[i]);
+    return { ...c, progress: p, done: p >= c.target, claimed: S.weekly.claimed[i] };
+  });
+}
+/** Fold one run's stats into this week's challenges. */
+export function weeklyProgress(S, week, stats) {
+  return weeklyStatus(S, week).map((c, i) => {
+    const v = stats[c.type] || 0;
+    S.weekly.progress[i] = c.per === 'run' ? Math.max(S.weekly.progress[i], v) : S.weekly.progress[i] + v;
+    return !c.done && S.weekly.progress[i] >= c.target;
+  });
+}
+export function claimWeekly(S, week, i) {
+  const c = weeklyStatus(S, week)[i];
+  if (!c || !c.done || c.claimed) return { ok: false, reason: 'not-ready' };
+  S.weekly.claimed[i] = true;
+  grant(S, c.reward);
+  const lv = addXp(S.level, S.xp, c.xp);
+  S.level = lv.level;
+  S.xp = lv.xp;
+  return { ok: true, reward: c.reward, xp: c.xp, levelUps: lv.ups, pass: addPassXp(S, c.xp) };
+}
+
+/** One clear next goal for the results screen (pure; the cheapest meaningful step first). */
+export function nextGoal(S, run = null) {
+  const hire = CHARACTERS.filter((c) => !S.chars[c.id] && c.unlock && !c.unlock.pass && (!c.unlock.level || S.level >= c.unlock.level));
+  const affordable = hire.find((c) => canAfford(S, c.unlock));
+  if (affordable) return { ic: 'chars', text: `${affordable.name.split(' ')[0]} is ready to hire. Visit the Crew.` };
+  const ups = Object.keys(UPGRADES).map((k) => ({ k, cost: upgradeCost(S.upgrades[k]) })).filter((u) => u.cost != null).sort((a, b) => a.cost - b.cost);
+  if (ups[0] && ups[0].cost <= S.cells) return { ic: ups[0].k, text: `Upgrade ${UPGRADES[ups[0].k].name} for ${ups[0].cost} Sparks.` };
+  const ms = missions(S).filter((m) => !m.claimed);
+  const ready = ms.find((m) => m.done);
+  if (ready) return { ic: 'missions', text: `Job done: ${ready.text}. Claim it on the Jobs board.` };
+  const best = S.stats.bestMeters;
+  if (run && best > run.meters && best - run.meters < 600) return { ic: 'flag', text: `${best - run.meters} m short of your best. The glowing line marks it.` };
+  const close = ms.map((m) => ({ m, f: m.progress / m.target })).sort((a, b) => b.f - a.f)[0];
+  if (close) return { ic: 'missions', text: `Next job: ${close.m.text} (${Math.floor(close.m.progress)}/${close.m.target}).` };
+  const p = passStatus(S);
+  return { ic: 'star', text: p.done ? 'Route Pass complete. Chase your best.' : `${p.need - p.into} XP to Route Pass tier ${p.tier + 1}.` };
 }
 
 /** Red-dot state for the bottom navigation. */
@@ -236,7 +339,7 @@ export function badges(S, today) {
       return c != null && c <= S.cells;
     }) || S.items.mystery > 0;
   const chars = CHARACTERS.some((c) => {
-    if (!S.chars[c.id]) return c.unlock && (!c.unlock.level || S.level >= c.unlock.level) && canAfford(S, c.unlock);
+    if (!S.chars[c.id]) return c.unlock && !c.unlock.pass && (!c.unlock.level || S.level >= c.unlock.level) && canAfford(S, c.unlock);
     const cost = charUpgradeCost(S.chars[c.id]);
     return cost != null && cost <= S.cells;
   });
@@ -245,3 +348,5 @@ export function badges(S, today) {
   const w = wordStatus(S, today);
   return { shop, chars, missions: missionsReady || daily, daily, word: w.done && !w.claimed };
 }
+/** Any weekly challenge waiting to be claimed? (folded into the Jobs badge by main.js) */
+export const weeklyReady = (S, week) => weeklyStatus(S, week).some((c) => c.done && !c.claimed);

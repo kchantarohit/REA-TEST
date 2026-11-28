@@ -71,7 +71,8 @@ export function buildScooter() {
   const metal = toonMaterial({ color: '#d8d2e4' });
   const grip = toonMaterial({ color: '#fff1dc' });
   ink(add(g, rbox(0.22, 0.06, 0.8, 0.03), deck, 0, 0.11, 0.02));
-  add(g, new BoxGeometry(0.17, 0.012, 0.6), toonMaterial({ color: '#2a1540', rim: 0 }), 0, 0.145, 0.05); // grip tape
+  const tape = toonMaterial({ color: '#2a1540', rim: 0 });
+  add(g, new BoxGeometry(0.17, 0.012, 0.6), tape, 0, 0.145, 0.05); // grip tape
   const wheels = [-0.36, 0.38].map((z) => {
     const w = ink(add(g, new CylinderGeometry(0.085, 0.085, 0.07, 16), dark, 0, 0.085, z));
     w.rotation.z = Math.PI / 2;
@@ -89,6 +90,12 @@ export function buildScooter() {
   add(stem, new CylinderGeometry(0.05, 0.05, 0.05, 12), glow('#fff3c4'), 0, 0.72, -0.04).rotation.x = Math.PI / 2;
   return {
     group: g,
+    /** v5 Route Pass skins: recolour deck, grips and tape. */
+    setSkin(sk) {
+      deck.color.set(sk.deck);
+      grip.color.set(sk.trim);
+      tape.color.set(sk.grip);
+    },
     /** @param {number} dt @param {number} speed */
     update(dt, speed) {
       for (const w of wheels) w.rotation.x -= (dt * speed) / 0.085;
@@ -221,6 +228,8 @@ export function buildClank() {
   let rage = 0;
   let lunge = 0;
   let fade = 1;
+  let sweepK = 0; // v5: brushes swing out across the lanes
+  const brushHome = brushes.map((b) => b.position.x);
   const tmp = new Vector3();
   return {
     group: g,
@@ -244,10 +253,13 @@ export function buildClank() {
     },
     /**
      * @param {number} dt
-     * @param {{time: number, speed: number, danger: number, lunge: boolean, lowFx: boolean}} s
+     * @param {{time: number, speed: number, danger: number, lunge: boolean, lowFx: boolean, sweep?: number, rage?: boolean}} s
+     *   sweep 0..1 swings the gutter brushes out wide (the brush-sweep attack)
      */
     update(dt, s) {
-      rage += ((s.danger > 0 ? 1 : 0) - rage) * (1 - Math.exp(-dt * 4));
+      sweepK += ((s.sweep || 0) - sweepK) * (1 - Math.exp(-dt * 14));
+      brushes.forEach((b, i) => (b.position.x = brushHome[i] * (1 + sweepK * 1.9)));
+      rage += ((s.danger > 0 || s.rage ? 1 : 0) - rage) * (1 - Math.exp(-dt * 4));
       lunge += ((s.lunge ? 1 : 0) - lunge) * (1 - Math.exp(-dt * 6));
       const roll = dt * Math.max(8, s.speed);
       for (const w of wheels) w.rotation.x -= roll / 0.42;

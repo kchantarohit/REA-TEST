@@ -17,7 +17,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import crewB64 from './models/crew.glb';
-import { CHARACTERS } from './catalog.js';
+import { CHARACTERS, RIVAL } from './catalog.js';
 import { inkMaterial, registerInk, toonMaterial } from './toon.js';
 
 /** Palette slots (must match art/build_models.py). */
@@ -102,7 +102,7 @@ function paint(data, def, o) {
  */
 export function buildCrewModel(id) {
   if (!gltf) throw new Error('crew models not loaded');
-  const def = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
+  const def = [...CHARACTERS, RIVAL].find((c) => c.id === id) || CHARACTERS[0];
   const src = gltf.scene.getObjectByName(def.id);
   if (!src) throw new Error(`no model for ${def.id}`);
   const root = cloneSkinned(src);

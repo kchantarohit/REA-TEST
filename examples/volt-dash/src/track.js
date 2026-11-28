@@ -1,10 +1,13 @@
 // Pure track rules for Volt Dash: lane geometry, stages and their speed caps, the
 // seeded row generator, and the time/distance behaviour of moving obstacles. No DOM
 // or three.js here, so node can self-check it (scripts/selfcheck.mjs).
+// v5: faster start and a smoother ramp, longer stages that open with a set piece
+// (setpieces.js), quiet stretches the Clank attacks ask for, and the scripted first run.
+import { OPENING, PIECES, compilePiece, pieceLength, stagePieces } from './setpieces.js';
 
 export const LANES = 3;
 export const LANE_W = 2.2;
-export const LANE_TIME = 0.12; // seconds for one lane-change tween
+export const LANE_TIME = 0.1; // seconds for one lane-change tween (default; the Feel panel can change it)
 export const POD_H = 2.5;
 export const POD_LEN = 8;
 export const RAMP_LEN = 6;
@@ -20,20 +23,24 @@ export const LETTER_FIRST = 260; // first daily-word letter slot, metres into a 
 export const LETTER_EVERY = 360; // then one about every 360-560 m
 
 // Hero physics shared with main.js so the self-check can prove gaps are jumpable.
-export const GRAVITY = 48;
-export const JUMP_H = 1.55;
+// (defaults; feel.js shapes the arc: fast rise, short hang at the apex, faster fall)
+export const GRAVITY = 66;
+export const JUMP_H = 1.6;
 export const HALF_D = 0.35; // hero half depth along the track
 
 // Stages: every STAGE_LEN metres the theme changes, the speed cap rises and a new
 // obstacle joins the mix. After the 5th theme it loops with the difficulty still rising.
-export const STAGE_LEN = 800;
+export const STAGE_LEN = 1300;
 export const THEMES = 5;
 export const STAGE_NAMES = ['Neon City', 'Sunset Canyon', 'Frost Line', 'Storm Foundry', 'Cosmic Skyway'];
 export const STAGE_COLORS = ['#45f3ff', '#ff9a3c', '#9fe8ff', '#ff3b30', '#c058ff'];
-export const SPEED_MIN = 14;
+export const SPEED_MIN = 19; // v4 started at 14: the first 10 s felt slow
 export const SPEED_MAX = 46;
-export const ACCEL = 0.16; // u/s^2 while below the stage cap
-export const BREATHER = 45; // empty metres after each stage boundary (banner time)
+export const ACCEL = 0.32; // u/s^2 while below the stage cap
+export const BREATHER = 50; // empty metres after each stage boundary (banner + camera sweep)
+// Clank's barrier smash throws a crate into a lane ahead: jump it or dodge it.
+export const CRATE_H = 1.0;
+export const CRATE_LEN = 1.3;
 
 // Stage 2: boulder that rolls towards the hero and reaches its row exactly when the hero does.
 export const ROLLER_LEN = 2.1;
@@ -53,7 +60,7 @@ export const LASER_PERIOD = 36;
 export const GAP_LEN = 3.2;
 
 /**
- * @typedef {'barrier'|'gate'|'pod'|'roller'|'slider'|'laser'|'gap'} ObstacleKind
+ * @typedef {'barrier'|'gate'|'pod'|'roller'|'slider'|'laser'|'gap'|'crate'} ObstacleKind
  * @typedef {{kind: ObstacleKind, lane: number, s: number, len: number, ramp: boolean, to?: number, phase?: number}} Obstacle
  *   s/len are the track interval it occupies when the hero reaches it (for a ramped pod
  *   that includes the ramp). Sliders start in `lane` and end in `to`; lasers use `phase`.
@@ -61,7 +68,8 @@ export const GAP_LEN = 3.2;
  * @typedef {'magnet'|'spring'|'shield'|'x2'|'hyper'} PowerKind
  * @typedef {{kind: PowerKind, lane: number, s: number, y: number}} PowerSpec
  * @typedef {{s: number, end: number, nextS: number, stage: number, safeLane: number, slots: string[],
- *   obstacles: Obstacle[], cells: CellSpec[], power: PowerSpec|null, gem: CellSpec|null, letter: CellSpec|null}} Row
+ *   obstacles: Obstacle[], cells: CellSpec[], power: PowerSpec|null, gem: CellSpec|null, letter: CellSpec|null,
+ *   piece?: {id: string, index: number, count: number, chained: boolean}, events?: {type: string, s: number, id?: string}[], quiet?: boolean}} Row
  *   `letter` is a slot for a daily-word token; entities only fill it while today's word still needs letters.
  */
 
@@ -73,7 +81,7 @@ export const stageAt = (s) => Math.max(1, Math.floor(s / STAGE_LEN) + 1);
 export const stageStart = (stage) => (stage - 1) * STAGE_LEN;
 export const themeOf = (stage) => (stage - 1) % THEMES;
 export const stageName = (stage) => STAGE_NAMES[themeOf(stage)];
-export const stageCap = (stage) => (stage <= 5 ? 18 + 4 * stage : Math.min(SPEED_MAX, 38 + 1.5 * (stage - 5)));
+export const stageCap = (stage) => (stage <= 5 ? 24 + 3.5 * (stage - 1) : Math.min(SPEED_MAX, 38 + 1.5 * (stage - 5)));
 export const accelerate = (speed, dt, stage) => Math.min(stageCap(stage), Math.max(SPEED_MIN, speed + ACCEL * dt));
 /** Speed to start a run at when it begins in `stage` (debug ?stage=N). */
 export const entrySpeed = (stage) => (stage <= 1 ? SPEED_MIN : stageCap(stage - 1));
@@ -132,9 +140,31 @@ function weighted(rnd, table) {
   return Object.keys(table).find((k) => table[k] > 0);
 }
 
-/** @param {number} seed */
-export function createGenerator(seed) {
+/** Nominal set-piece windows [from, to] for a stage (attacks are scheduled around them). */
+export function pieceWindows(stage, speedMul = 1) {
+  const cap = stageCap(stage) * speedMul;
+  return stagePieces(stage).map((p) => {
+    const from = stageStart(stage) + p.into;
+    return { id: p.id, from, to: from + pieceLength(PIECES[p.id], cap) + 90 };
+  });
+}
+
+/**
+ * @param {number} seed
+ * @param {{speedMul?: number, opening?: boolean, pieces?: boolean}} [opts]
+ *   speedMul scales the speed caps the spacing is measured at (the Feel panel's run speed);
+ *   opening = the scripted first run; pieces = false turns set pieces off (v4-style stream).
+ */
+export function createGenerator(seed, opts = {}) {
+  const { speedMul = 1, opening = false, pieces = true } = opts;
+  const cap = (stage) => stageCap(stage) * speedMul;
   const rnd = mulberry32(seed);
+  /** @type {Row[]} */
+  const queue = []; // compiled set-piece rows waiting to be emitted
+  const done = new Set(); // set pieces already emitted ("stage:id")
+  /** @type {[number, number][]} */
+  const quiet = []; // stretches Clank's attacks keep free of obstacles
+  let openingLeft = opening;
   let index = 0;
   let powerIn = 240; // track distance until a power-up may appear
   let letterIn = LETTER_FIRST; // track distance until a daily-word letter slot
@@ -161,13 +191,54 @@ export function createGenerator(seed) {
     });
   }
 
-  return {
+  const api = {
     /**
      * Build the row starting at track position s; the stage comes from s itself.
      * @param {number} s
      * @returns {Row}
      */
     next(s) {
+      if (openingLeft) {
+        openingLeft = false;
+        queue.push(...compilePiece(OPENING, s, 1, cap(1), MIN_GAP_TIME + 0.15));
+      }
+      if (!queue.length && pieces) {
+        const st = stageAt(s);
+        for (const p of stagePieces(st)) {
+          const key = `${st}:${p.id}`;
+          if (done.has(key) || s < stageStart(st) + p.into) continue;
+          done.add(key);
+          if (opening && st === 1) continue; // the first run already had its Rooftop Run
+          queue.push(...compilePiece(PIECES[p.id], s, st, cap(st), MIN_GAP_TIME + 0.15));
+          break;
+        }
+      }
+      if (queue.length) {
+        const row = queue.shift();
+        index++;
+        return row;
+      }
+      const row = randomRow(s);
+      if (quiet.some(([a, b]) => row.s < b && row.end > a)) {
+        // keep the Sparks on the road, drop everything you could hit
+        row.obstacles = [];
+        row.slots = ['none', 'none', 'none'];
+        row.cells = row.cells.filter((c) => c.y < 1.2);
+        row.quiet = true;
+      }
+      return row;
+    },
+    /** Keep [from, to] free of obstacles (rows not generated yet). */
+    quiet(from, to) {
+      quiet.push([from, to]);
+      while (quiet.length > 8) quiet.shift();
+    },
+  };
+  return api;
+
+  /** @param {number} s @returns {Row} */
+  function randomRow(s) {
+    {
       const stage = stageAt(s);
       const into = s - stageStart(stage);
       const level = stage - 1 + 0.8 * clamp01(into / STAGE_LEN);
@@ -300,11 +371,11 @@ export function createGenerator(seed) {
       // Gap in seconds shrinks as the stage level rises; measured at the stage's speed cap
       // so it never drops under MIN_GAP_TIME at any speed the hero can actually run.
       const gapSec = Math.max(0.72, 1.45 - 0.12 * level) * (0.9 + 0.25 * rnd());
-      const gap = stageCap(stage) * gapSec;
+      const gap = cap(stage) * gapSec;
       powerIn -= gap;
       letterIn -= gap;
       index++;
       return { s, end, nextS: end + gap, stage, safeLane, slots, obstacles, cells, power, gem, letter };
-    },
-  };
+    }
+  }
 }

@@ -1,5 +1,7 @@
 // Pure game-economy data and formulas: upgrades, consumables, the courier crew and outfits,
 // missions, daily rewards, the daily word, combos, achievements, XP curve and score multiplier. No DOM, so node can self-check it.
+// v5: a seventh courier (Juno, Route Pass tier 30), the rival courier Vex, the 30-tier Route
+// Pass, weekly challenges and scooter skins. Prices and payouts were tuned with scripts/sim.mjs.
 import { mulberry32 } from './track.js';
 
 export const MAX_UPGRADE = 6;
@@ -14,7 +16,7 @@ export const UPGRADES = {
   x2: { name: '2x Score', desc: 'Every point counts twice.', color: '#ffb02e', dur: [8, 10, 12, 14, 17, 20] },
   hyper: { name: 'Hyper Dash', desc: 'Unstoppable sprint that hoovers up Sparks.', color: '#b36bff', dur: [3, 3.6, 4.2, 4.8, 5.4, 6] },
 };
-export const UPGRADE_COST = [250, 600, 1300, 2600, 5000]; // index = current level - 1
+export const UPGRADE_COST = [200, 450, 900, 1600, 2600]; // index = current level - 1 (v4: 250..5000)
 export const upgradeCost = (level) => (level >= MAX_UPGRADE ? null : UPGRADE_COST[level - 1]);
 
 /** Consumables bought in the shop and toggled in the pre-run loadout. */
@@ -69,7 +71,7 @@ export const CHARACTERS = [
   {
     id: 'mina', name: 'Mina Park', role: 'Route planner', color: '#ffc46b', perkKind: 'magnet',
     bio: 'Hears a Spark drop from three blocks away.',
-    unlock: { cells: 2500 }, perk: (l) => 10 + 10 * l, perkText: (l) => `Magnet lasts +${10 + 10 * l}% longer`,
+    unlock: { cells: 1200 }, perk: (l) => 10 + 10 * l, perkText: (l) => `Magnet lasts +${10 + 10 * l}% longer`,
     look: { build: 'slim', skin: '#f1c9a5', hair: '#16121c', hairStyle: 'bob', acc: 'bigphones', bag: 'none', sex: 'f' },
     outfits: [
       { name: 'Raincoat', top: '#ffc23d', top2: '#2a1540', legs: '#26304d', shoes: '#ff4f7b', acc: '#ff4f7b' },
@@ -80,7 +82,7 @@ export const CHARACTERS = [
   {
     id: 'tomas', name: 'Tomas Okafor', role: 'Heavy-parcel specialist', color: '#ff9a3c', perkKind: 'shield',
     bio: 'Built like a delivery van. Gentle like a cat.',
-    unlock: { cells: 6000 }, perk: (l) => 10 + 10 * l,
+    unlock: { cells: 4500 }, perk: (l) => 10 + 10 * l,
     perkText: (l) => `Shield lasts +${10 + 10 * l}% longer${l >= 5 ? ', blocks 2 hits' : ''}`,
     look: { build: 'broad', skin: '#4a2c1d', hair: '#120c0a', hairStyle: 'shaved', beard: true, acc: 'beanie', bag: 'backpack', sex: 'm' },
     outfits: [
@@ -92,7 +94,7 @@ export const CHARACTERS = [
   {
     id: 'esme', name: 'Esme Duarte', role: 'Rooftop shortcut queen', color: '#ff4f7b', perkKind: 'x2',
     bio: 'Turns every shortcut into a show.',
-    unlock: { gems: 25 }, perk: (l) => 10 + 10 * l, perkText: (l) => `2x Score lasts +${10 + 10 * l}% longer`,
+    unlock: { gems: 20 }, perk: (l) => 10 + 10 * l, perkText: (l) => `2x Score lasts +${10 + 10 * l}% longer`,
     look: { build: 'slim', skin: '#c68e62', hair: '#b4321c', hairStyle: 'puff', acc: 'scarf', bag: 'hip', sex: 'f' },
     outfits: [
       { name: 'Hot Sauce', top: '#ff4f7b', top2: '#ffc46b', legs: '#1f1a33', shoes: '#ffffff', acc: '#ffc46b' },
@@ -103,7 +105,7 @@ export const CHARACTERS = [
   {
     id: 'noor', name: 'Noor Haddad', role: 'Parkour courier', color: '#b58cff', perkKind: 'jump',
     bio: 'Takes the stairs. All of them. At once.',
-    unlock: { cells: 5000, level: 4 }, perk: (l) => 6 + 4 * l, perkText: (l) => `Jumps ${6 + 4 * l}% higher and floatier`,
+    unlock: { cells: 3500, level: 3 }, perk: (l) => 6 + 4 * l, perkText: (l) => `Jumps ${6 + 4 * l}% higher and floatier`,
     look: { build: 'slim', skin: '#d9a77c', hair: '#2a1a12', hairStyle: 'wrap', acc: 'none', bag: 'sling', sex: 'f' },
     outfits: [
       { name: 'Lavender', top: '#f2efe8', top2: '#b58cff', legs: '#2d2342', shoes: '#b58cff', acc: '#b58cff' },
@@ -114,7 +116,7 @@ export const CHARACTERS = [
   {
     id: 'oskar', name: 'Oskar Lind', role: 'Retired postman, unretired', color: '#7fe0b8', perkKind: 'gems',
     bio: 'Forty years on the same route. Knows where the Gems hide.',
-    unlock: { gems: 40, level: 6 }, perk: (l) => 0.5 + 0.5 * l, perkText: (l) => `${0.5 + 0.5 * l}% of Sparks turn into Gems`,
+    unlock: { gems: 35, level: 5 }, perk: (l) => 0.5 + 0.5 * l, perkText: (l) => `${0.5 + 0.5 * l}% of Sparks turn into Gems`,
     look: { build: 'lean', skin: '#f0c8b0', hair: '#d8d4cc', hairStyle: 'short', beard: true, acc: 'flatcap', glasses: true, bag: 'satchel', sex: 'm' },
     outfits: [
       { name: 'Postal Blue', top: '#3b5ba8', top2: '#ff4f7b', legs: '#2c2c3c', shoes: '#5a3a26', acc: '#7a5a3a' },
@@ -122,12 +124,30 @@ export const CHARACTERS = [
       { name: 'Sunday Best', top: '#2f6f5a', top2: '#ffc46b', legs: '#24202e', shoes: '#ffc46b', acc: '#ffc46b' },
     ],
   },
+  {
+    id: 'juno', name: 'Juno Achebe', role: 'Night-bus driver, off the clock', color: '#ff8a4c', perkKind: 'close',
+    bio: 'Knows every gap in traffic by heart. Loves a close call.',
+    unlock: { pass: 30 }, perk: (l) => 2 + l, perkText: (l) => `Every near-miss pays +${2 + l} Sparks`,
+    look: { build: 'lean', skin: '#6b4430', hair: '#1a1014', hairStyle: 'twists', acc: 'none', glasses: true, bag: 'satchel', sex: 'f' },
+    outfits: [
+      { name: 'Route 9', top: '#ff8a4c', top2: '#fff1dc', legs: '#262036', shoes: '#3ee6f0', acc: '#3ee6f0' },
+      { name: 'Last Bus', top: '#2b2a5c', top2: '#ffc46b', legs: '#17142a', shoes: '#ffc46b', acc: '#ff4f7b' },
+      { name: 'Ticket Stub', top: '#fff1dc', top2: '#ff4f7b', legs: '#3b2a4e', shoes: '#ff4f7b', acc: '#ffc46b' },
+    ],
+  },
 ];
+/** Vex, the rival courier who races you in Rival Dash (not playable; his own model in crew.glb). */
+export const RIVAL = {
+  id: 'vex', name: 'Vex', color: '#c8ff4a',
+  look: { build: 'lean', skin: '#a8764f', hair: '#140d12', hairStyle: 'shaved', acc: 'scarf', glasses: true, bag: 'sling', sex: 'm' },
+  outfits: [{ name: 'Crosstown', top: '#1b1824', top2: '#c8ff4a', legs: '#2a2638', shoes: '#c8ff4a', acc: '#c8ff4a' }],
+};
+export const RIVAL_GEMS = 3;
 /** v2 robot id -> v3 courier id, so owned/upgraded characters carry over. */
 export const CHAR_MAP = { volt: 'rio', bit: 'mina', moss: 'tomas', ember: 'esme', nimbus: 'noor', orbit: 'oskar' };
 export const OUTFIT_PRICE = [0, 8, 15]; // Gems per outfit index
 export const STARTER = 'rio';
-export const CHAR_COST = [500, 1200, 2600, 5200]; // index = current level - 1
+export const CHAR_COST = [400, 900, 1800, 3200]; // index = current level - 1
 export const charUpgradeCost = (level) => (level >= MAX_CHAR_LEVEL ? null : CHAR_COST[level - 1]);
 export const charById = (id) => CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
 
@@ -247,7 +267,7 @@ export function wordOfDay(day) {
 
 // ---------- achievements ----------
 /** Lifetime stats the save tracks (all integers). */
-export const STAT_KEYS = ['runs', 'meters', 'bestMeters', 'sparks', 'gems', 'jumps', 'rolls', 'bestCombo', 'escapes', 'caught', 'scooters', 'words', 'stage'];
+export const STAT_KEYS = ['runs', 'meters', 'bestMeters', 'sparks', 'gems', 'jumps', 'rolls', 'bestCombo', 'escapes', 'caught', 'scooters', 'words', 'stage', 'near', 'shook', 'pieces', 'rivals'];
 export const ACHIEVEMENTS = [
   { id: 'first', name: 'First Shift', desc: 'Finish a run', stat: 'runs', target: 1, gems: 1 },
   { id: 'regular', name: 'Night Owl', desc: 'Finish 25 runs', stat: 'runs', target: 25, gems: 3 },
@@ -263,5 +283,79 @@ export const ACHIEVEMENTS = [
   { id: 'kickit', name: 'Kick It', desc: 'Ride the Kick Scooter 5 times', stat: 'scooters', target: 5, gems: 2 },
   { id: 'words', name: 'Wordsmith', desc: 'Spell 3 daily words', stat: 'words', target: 3, gems: 5 },
   { id: 'skyway', name: 'Skyway Bound', desc: 'Reach the Cosmic Skyway', stat: 'stage', target: 5, gems: 5 },
-  { id: 'crew', name: 'Full Crew', desc: 'Recruit all six couriers', stat: 'crew', target: 6, gems: 10 },
+  { id: 'crew', name: 'Full Crew', desc: 'Recruit six couriers', stat: 'crew', target: 6, gems: 10 },
 ];
+
+// ---------- v5: Route Pass ----------
+/** 30 tiers earned with XP from runs, jobs and weekly challenges. All rewards are free. */
+export const PASS_TIERS = 30;
+/** XP to go from tier t-1 to tier t. */
+export const passXp = (t) => 260 + 24 * (t - 1);
+/**
+ * Reward on reaching each tier (index 0 = tier 1). Kinds: cells, gems, item, skin (scooter
+ * skin index), outfit [courier id, outfit index], char (a courier joins the crew).
+ */
+export const PASS_REWARDS = [
+  { cells: 300 }, { gems: 2 }, { cells: 400 }, { item: 'headstart' }, { gems: 3 },
+  { skin: 1 }, { cells: 600 }, { outfit: ['rio', 1] }, { item: 'scooter' }, { gems: 4 },
+  { cells: 800 }, { item: 'revive' }, { cells: 900 }, { skin: 2 }, { gems: 5 },
+  { outfit: ['mina', 1] }, { cells: 1100 }, { item: 'booster' }, { cells: 1200 }, { gems: 6 },
+  { item: 'mystery' }, { skin: 3 }, { cells: 1500 }, { outfit: ['tomas', 1] }, { gems: 8 },
+  { item: 'headstart' }, { cells: 2000 }, { item: 'scooter' }, { cells: 2500 }, { char: 'juno', gems: 10 },
+];
+/** Tier reached with `xp` total pass XP, plus progress into the next tier. */
+export function passTier(xp) {
+  let t = 0;
+  let left = xp;
+  while (t < PASS_TIERS && left >= passXp(t + 1)) {
+    left -= passXp(t + 1);
+    t++;
+  }
+  return { tier: t, into: t < PASS_TIERS ? left : 0, need: t < PASS_TIERS ? passXp(t + 1) : 0 };
+}
+
+/** Kick Scooter skins (index 0 is the stock deck; 1-3 come from the Route Pass). */
+export const SKINS = [
+  { name: 'Dispatch Pink', deck: '#ff4f7b', trim: '#3ee6f0', grip: '#26122f' },
+  { name: 'Sodium Lamp', deck: '#ffc46b', trim: '#ff4f7b', grip: '#2a1540' },
+  { name: 'Frostbite', deck: '#9fe8ff', trim: '#fff1dc', grip: '#20344f' },
+  { name: 'Foundry Ember', deck: '#ff5a2a', trim: '#ffd84a', grip: '#1c1430' },
+];
+
+// ---------- v5: weekly challenges ----------
+/** Local week key: the Monday of the week (YYYY-MM-DD). */
+export function weekKey(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return dayKey(d);
+}
+/** per 'run' = best single run counts; otherwise progress adds up over the week. */
+export const WEEKLY_TYPES = {
+  near: { text: (n) => `Pull off ${n} near-misses`, lo: 20, hi: 40, per: 'total' },
+  shook: { text: (n) => `Shake off ${n} Clank attacks`, lo: 6, hi: 12, per: 'total' },
+  pieces: { text: (n) => `Clear ${n} set pieces`, lo: 4, hi: 9, per: 'total' },
+  meters: { text: (n) => `Run ${n.toLocaleString('en-US')} m this week`, lo: 15000, hi: 30000, per: 'total' },
+  cells: { text: (n) => `Collect ${n.toLocaleString('en-US')} Sparks this week`, lo: 2500, hi: 5000, per: 'total' },
+  rivals: { text: (n) => `Beat Vex ${n} times`, lo: 2, hi: 4, per: 'total' },
+  combo: { text: (n) => `Chain a ${n}-trick combo`, lo: 10, hi: 18, per: 'run' },
+  stage: { text: (n) => `Reach stage ${n} in one run`, lo: 3, hi: 4, per: 'run' },
+};
+/** The 5 challenges of a week; everyone gets the same set for the same week. */
+export function weeklySet(week) {
+  let h = 2166136261;
+  for (const ch of `wk${week}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const rnd = mulberry32(h);
+  const keys = Object.keys(WEEKLY_TYPES);
+  const picked = [];
+  while (picked.length < 5) {
+    const k = keys[Math.floor(rnd() * keys.length)];
+    if (!picked.includes(k)) picked.push(k);
+  }
+  return picked.map((type, i) => {
+    const w = WEEKLY_TYPES[type];
+    const raw = w.lo + (w.hi - w.lo) * rnd();
+    const target = type === 'stage' ? Math.round(raw) : roundNice(raw);
+    const reward = i === 4 ? { gems: 3 } : { cells: 400 + 100 * Math.floor(rnd() * 5) };
+    return { type, target, text: w.text(target), per: w.per, reward, xp: 350 };
+  });
+}

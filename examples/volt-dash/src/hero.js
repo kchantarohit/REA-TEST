@@ -97,7 +97,7 @@ export function createHero(scene) {
   spin.add(scooter.group);
   const wreck = { t: 1, vx: 0 }; // a broken scooter tumbling away
 
-  const st = { flipT: 1, landK: 0, jumpK: 0, stumbleK: 0, rollK: 0, lean: 0, yaw: 0, bob: 0, crashK: 0, crashed: false, caught: false, facing: Math.PI, blink: 2, popK: 0 };
+  const st = { flipT: 1, landK: 0, jumpK: 0, stumbleK: 0, rollK: 0, lean: 0, yaw: 0, bob: 0, crashK: 0, crashed: false, caught: false, facing: Math.PI, blink: 2, popK: 0, tumbleT: 1 };
   const ctx = { lean: 0, crashed: false, eyesOpen: true, time: 0, running: false, speed: 0, vy: 0, grounded: true, rolling: false, ride: false, caught: false, laneVel: 0 };
 
   return {
@@ -114,7 +114,7 @@ export function createHero(scene) {
       st.popK = 1;
     },
     reset() {
-      Object.assign(st, { flipT: 1, landK: 0, stumbleK: 0, rollK: 0, crashK: 0, crashed: false, caught: false });
+      Object.assign(st, { flipT: 1, landK: 0, stumbleK: 0, rollK: 0, crashK: 0, crashed: false, caught: false, tumbleT: 1 });
       spin.rotation.x = 0;
       root.visible = true;
       scooter.group.visible = false;
@@ -145,11 +145,21 @@ export function createHero(scene) {
     land(k) {
       st.landK = Math.max(st.landK, k);
     },
+    /** v5: the slide starts squashed at once (no ease-in), so it reads as instant. */
+    rollNow() {
+      st.rollK = 1;
+      st.flipT = 1;
+    },
+    /** @param {{deck: string, trim: string, grip: string}} skin */
+    setSkin(skin) {
+      scooter.setSkin?.(skin);
+    },
     stumble() {
       st.stumbleK = 1;
     },
     crash() {
       st.crashed = true;
+      st.tumbleT = 0; // v5: a forward tumble before they lie still
     },
     revive() {
       st.crashed = false;
@@ -164,7 +174,9 @@ export function createHero(scene) {
       const lv = clamp(s.laneVel / (LANE_W / LANE_TIME), -1, 1);
       st.lean += (-lv * 0.5 - st.lean) * k(16);
       st.yaw += (-lv * 0.35 - st.yaw) * k(16);
-      root.position.set(s.x, s.y + (st.caught ? smooth(st.crashK) * 0.9 : 0), smooth(st.crashK) * (st.caught ? 0.2 : 0.6));
+      if (st.tumbleT < 1) st.tumbleT = Math.min(1, st.tumbleT + dt / 0.75);
+      const tum = st.tumbleT < 1 ? Math.sin(st.tumbleT * Math.PI) * (1 - st.tumbleT) * 1.1 : 0;
+      root.position.set(s.x, s.y + (st.caught ? smooth(st.crashK) * 0.9 : tum), smooth(st.crashK) * (st.caught ? 0.2 : 0.6) - (st.crashed && !st.caught ? (1 - (1 - st.tumbleT) ** 2) * 1.6 : 0));
       root.rotation.y = st.facing + st.yaw + (s.spinY || 0);
 
       st.stumbleK = Math.max(0, st.stumbleK - dt * 1.6);
@@ -187,7 +199,9 @@ export function createHero(scene) {
       squash.position.y = 0.8 * sy + bobY + pop * 0.35;
 
       if (s.rolling) st.flipT = 1;
-      if (st.flipT < 1) {
+      if (st.crashed && !st.caught && st.tumbleT < 1) {
+        spin.rotation.x = -TAU * 1.15 * (1 - (1 - st.tumbleT) ** 3); // head over heels, forward
+      } else if (st.flipT < 1) {
         st.flipT = Math.min(1, st.flipT + dt / 0.55);
         spin.rotation.x = -TAU * smooth(st.flipT);
       } else if (s.rolling) {

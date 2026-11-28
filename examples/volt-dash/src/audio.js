@@ -1,8 +1,11 @@
 // Tiny WebAudio synth: every sound is a few oscillator/noise blips, no audio files.
-// Music is an original procedural step-sequencer loop (bass + arpeggio + light drums)
-// with one progression/tempo/timbre per stage theme; menus play a calmer version.
+// Music is an original procedural step-sequencer loop with one progression/tempo/timbre per
+// stage theme; menus play a calmer version. v5: a real drum kit (kick, snare, closed and open
+// hats), a filtered 8th-note bassline that follows the chords, and an intensity layer (16th
+// hats, chord stabs, a siren line) that rises with speed and during Clank attacks. Laser Alley
+// locks the tempo so the gates toggle on the beat.
 
-/** @typedef {'cell'|'gem'|'jump'|'roll'|'power'|'hyper'|'bump'|'shield'|'crash'|'start'|'click'|'buy'|'error'|'claim'|'levelup'|'open'|'stage'|'tick'|'toggle'|'rumble'|'caught'|'combo'|'letter'|'word'|'scooter'|'scooterBreak'|'trophy'|'escape'} SoundName */
+/** @typedef {'cell'|'gem'|'jump'|'roll'|'power'|'hyper'|'bump'|'shield'|'crash'|'start'|'click'|'buy'|'error'|'claim'|'levelup'|'open'|'stage'|'tick'|'toggle'|'rumble'|'caught'|'combo'|'letter'|'word'|'scooter'|'scooterBreak'|'trophy'|'escape'|'whoosh'|'thud'|'siren'|'roar'|'slam'|'count'|'go'|'shook'|'newbest'|'sweep'|'crate'|'rival'|'piece'} SoundName */
 
 const SONGS = [
   // [tempo, lead wave, chords (MIDI), bass octave shift, lead octave shift]
@@ -13,6 +16,10 @@ const SONGS = [
   { tempo: 122, wave: 'triangle', chords: [[53, 57, 60, 64], [55, 59, 62, 66], [52, 55, 59, 62], [57, 60, 64, 67]], lead: 24 }, // Cosmic Skyway
 ];
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+// semitone offsets from the chord root for the 16 bass steps (null = rest)
+const BASS = [0, null, 0, 12, null, 0, 7, null, 0, null, 0, 12, null, 7, 10, null];
+// pentatonic steps for chained Spark pickups (the chain climbs a scale, then wraps an octave up)
+const CHAIN = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
 export function createAudio({ sound = true, music = true } = {}) {
   /** @type {AudioContext|null} */
@@ -27,7 +34,7 @@ export function createAudio({ sound = true, music = true } = {}) {
   let musicOn = music;
   const SFX_VOL = 0.4;
   const MUSIC_VOL = 0.11;
-  const seq = { theme: 0, mode: 'menu', step: 0, next: 0, timer: 0 };
+  const seq = { theme: 0, mode: 'menu', step: 0, next: 0, timer: 0, intensity: 0, target: 0, lock: 0 };
 
   function unlock() {
     try {
@@ -84,6 +91,34 @@ export function createAudio({ sound = true, music = true } = {}) {
     src.stop(t + dur);
   }
 
+  /** A filtered saw bass note (the low end the v4 loop was missing). */
+  function bass(f, dur, vol, t, cut) {
+    const o = ctx.createOscillator();
+    const flt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f, t);
+    flt.type = 'lowpass';
+    flt.Q.value = 6;
+    flt.frequency.setValueAtTime(cut * 2.2, t);
+    flt.frequency.exponentialRampToValueAtTime(cut, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(flt).connect(g).connect(mus);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+  const kick = (t, v = 0.7) => {
+    blip('sine', 160, 42, 0.2, v, 0, mus, t);
+    noise(0.02, 0.18, 3000, 900, mus, t);
+  };
+  const snare = (t, v = 0.32) => {
+    noise(0.16, v, 2600, 900, mus, t, 'bandpass');
+    blip('triangle', 210, 160, 0.08, v * 0.7, 0, mus, t);
+  };
+  const hat = (t, open = false, v = 0.1) => noise(open ? 0.18 : 0.035, v, 9500, 6500, mus, t, 'highpass');
+
   /** Lookahead scheduler: queue the 16th notes that fall in the next 150 ms. */
   function schedule() {
     if (!ctx || ctx.state !== 'running' || !musicOn) {
@@ -92,23 +127,39 @@ export function createAudio({ sound = true, music = true } = {}) {
     }
     const song = SONGS[seq.theme];
     const run = seq.mode === 'run';
-    const sixteenth = 60 / (run ? song.tempo : song.tempo * 0.75) / 4;
+    // intensity eases towards its target (speed, attacks) so layers fade rather than pop
+    seq.intensity += (seq.target - seq.intensity) * 0.08;
+    const I = run ? seq.intensity : 0;
+    const tempo = run ? seq.lock || song.tempo + Math.round(I * 8) : song.tempo * 0.75;
+    const sixteenth = 60 / tempo / 4;
     while (seq.next < ctx.currentTime + 0.15) {
       const t = seq.next;
       const step = seq.step % 16;
-      const chord = song.chords[Math.floor(seq.step / 16) % song.chords.length];
+      const bar = Math.floor(seq.step / 16);
+      const chord = song.chords[bar % song.chords.length];
+      const root = chord[0] - 24;
       try {
-        if (step === 0 || step === 6 || step === 8 || (run && step === 14)) {
-          blip('triangle', hz(chord[0] - 12), hz(chord[0] - 12) * 0.995, sixteenth * 2.6, 0.5, 0, mus, t);
-        }
-        if (run || step % 2 === 0) {
-          const n = chord[(step >> (run ? 0 : 1)) % chord.length] + song.lead;
-          blip(song.wave, hz(n), hz(n), sixteenth * 0.9, song.wave === 'sawtooth' || song.wave === 'square' ? 0.07 : 0.14, 0, mus, t);
+        // bassline: 8ths in the run (follows the chord root), long notes on the menu
+        if (run) {
+          const off = BASS[step];
+          if (off != null) bass(hz(root + off), sixteenth * 1.7, 0.42, t, 380 + I * 900);
+        } else if (step === 0 || step === 8) bass(hz(root), sixteenth * 7, 0.3, t, 300);
+        // arpeggio lead: every 16th in the run once things heat up, else every 8th
+        if ((run && (I > 0.3 || step % 2 === 0)) || (!run && step % 2 === 0)) {
+          const n = chord[(step >> (run ? 0 : 1)) % chord.length] + song.lead + (run && I > 0.75 && step % 8 >= 4 ? 12 : 0);
+          blip(song.wave, hz(n), hz(n), sixteenth * 0.9, song.wave === 'sawtooth' || song.wave === 'square' ? 0.06 : 0.12, 0, mus, t);
         }
         if (run) {
-          if (step % 4 === 0) blip('sine', 140, 45, 0.16, 0.55, 0, mus, t);
-          if (step % 4 === 2) noise(0.04, 0.12, 9000, 6000, mus, t, 'highpass');
-        }
+          // drums: four on the floor, backbeat snare, hats denser with intensity
+          if (step % 4 === 0) kick(t);
+          if (I > 0.55 && step === 14) kick(t, 0.45);
+          if (step === 4 || step === 12) snare(t);
+          if (step % 2 === 1 || (I > 0.4 && step % 2 === 0 && step % 4 !== 0)) hat(t, false, 0.08 + I * 0.05);
+          if (I > 0.7 && step === 15) hat(t, true, 0.08);
+          // intensity layer: chord stabs, and a rising siren line while Clank attacks
+          if (I > 0.6 && (step === 0 || step === 10)) for (const m of chord) blip('square', hz(m), hz(m), sixteenth * 1.2, 0.025, 0, mus, t);
+          if (seq.target >= 0.95 && step % 8 === 0) blip('sawtooth', hz(chord[0] + 12), hz(chord[0] + 19), sixteenth * 7, 0.04, 0, mus, t);
+        } else if (step % 8 === 4) hat(t, false, 0.05);
       } catch {
         /* a dropped note is harmless */
       }
@@ -119,9 +170,11 @@ export function createAudio({ sound = true, music = true } = {}) {
 
   /** @type {Record<SoundName, (arg?: number) => void>} */
   const SOUNDS = {
+    // consecutive Sparks climb a pentatonic scale, so a clean line sings
     cell: (streak = 0) => {
-      const p = 1 + Math.min(streak, 12) * 0.045;
-      blip('triangle', 900 * p, 1700 * p, 0.09, 0.3);
+      const p = 2 ** ((CHAIN[Math.min(streak, CHAIN.length - 1)] + (streak >= CHAIN.length ? 2 : 0)) / 12);
+      blip('triangle', 880 * p, 1320 * p, 0.08, 0.26);
+      if (streak >= 4) blip('sine', 1760 * p, 1760 * p, 0.06, 0.08, 0.02);
     },
     gem: () => [1320, 1760, 2637].forEach((f, i) => blip('sine', f, f * 1.01, 0.12, 0.25, i * 0.05)),
     jump: () => blip('square', 260, 640, 0.14, 0.12),
@@ -199,6 +252,46 @@ export function createAudio({ sound = true, music = true } = {}) {
       noise(0.6, 0.2, 300, 5000, sfx, null, 'bandpass');
       [392, 494, 587, 784].forEach((f) => blip('triangle', f, f, 0.6, 0.12, 0.2));
     },
+    // v5 juice
+    whoosh: () => {
+      noise(0.32, 0.5, 6000, 500, sfx, null, 'bandpass');
+      blip('sine', 900, 300, 0.25, 0.12);
+    },
+    thud: () => {
+      blip('sine', 95, 28, 0.55, 0.8);
+      noise(0.35, 0.6, 900, 80);
+      blip('square', 60, 32, 0.3, 0.12);
+    },
+    siren: () => [0, 0.25, 0.5, 0.75, 1.0, 1.25].forEach((d, i) => blip('square', i % 2 ? 620 : 830, i % 2 ? 600 : 800, 0.22, 0.09, d)),
+    roar: () => {
+      blip('sawtooth', 120, 46, 0.9, 0.3);
+      blip('square', 62, 40, 0.9, 0.14);
+      noise(0.9, 0.35, 1400, 120);
+    },
+    slam: () => {
+      noise(0.22, 0.5, 1800, 120);
+      blip('sine', 140, 40, 0.25, 0.55);
+    },
+    count: () => blip('square', 660, 660, 0.12, 0.12),
+    go: () => {
+      blip('square', 990, 990, 0.3, 0.14);
+      blip('triangle', 1320, 1320, 0.35, 0.12, 0.02);
+    },
+    shook: () => [523, 659, 784, 1047, 1568].forEach((f, i) => blip('triangle', f, f * 1.01, 0.14, 0.22, i * 0.06)),
+    newbest: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => blip('square', f, f, 0.18, 0.1, i * 0.08)),
+    sweep: () => {
+      noise(0.45, 0.45, 300, 3500, sfx, null, 'bandpass');
+      blip('sawtooth', 80, 160, 0.4, 0.15);
+    },
+    crate: () => {
+      noise(0.2, 0.45, 1200, 200);
+      blip('sine', 180, 60, 0.18, 0.4);
+    },
+    rival: () => [659, 880, 1109, 1319].forEach((f, i) => blip('triangle', f, f, 0.16, 0.2, i * 0.07)),
+    piece: () => {
+      noise(0.4, 0.18, 500, 6000, sfx, null, 'bandpass');
+      [523, 784, 1047].forEach((f, i) => blip('square', f, f, 0.14, 0.09, 0.1 + i * 0.08));
+    },
   };
 
   return {
@@ -225,6 +318,19 @@ export function createAudio({ sound = true, music = true } = {}) {
       if (theme !== seq.theme || mode !== seq.mode) seq.step = 0;
       seq.theme = theme % SONGS.length;
       seq.mode = mode;
+    },
+    /** 0..1: rises with speed; 1 during a Clank attack. */
+    setIntensity(x) {
+      seq.target = Math.max(0, Math.min(1, x));
+    },
+    /** Lock the run tempo (Laser Alley: the gates toggle on the beat), or 0 to release. */
+    lockTempo(bpm, untilBeat = -1) {
+      seq.lock = bpm > 0 ? Math.max(70, Math.min(190, bpm)) : 0;
+      // phase-align: the next quarter note lands when the next gate toggles
+      if (ctx && seq.lock && untilBeat >= 0) {
+        seq.step = Math.ceil(seq.step / 4) * 4 % 64;
+        seq.next = ctx.currentTime + Math.max(0.02, untilBeat);
+      }
     },
     /** Let the audio hardware sleep while paused/backgrounded. */
     suspend() {
