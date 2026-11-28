@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
 BUILD=build
 OUT=out
-APK="$OUT/volt-dash-v5.apk" # v1-v4 APKs stay untouched in out/; same package + key, so v5 installs as an update
+APK="$OUT/volt-dash-v5.1.apk" # v1-v4 APKs stay untouched in out/; same package + key, so v5 installs as an update
 KEYSTORE=android/debug.keystore
 KS_PASS=android # debug-only key, safe to commit
 

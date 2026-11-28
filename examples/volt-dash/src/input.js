@@ -1,7 +1,6 @@
 // Swipe + keyboard input. Swipes are decided on touchmove once the finger passes the swipe
 // distance (the Feel panel can change it), so the action fires mid-gesture instead of on
-// release. v5: after a swipe fires, the same finger can fire a second one by travelling the
-// distance again (a fast double lane change), and a quick short flick still counts on release.
+// release. One gesture fires one action (one swipe = one lane); a quick short flick still counts on release.
 
 /** @typedef {'left'|'right'|'up'|'down'|'pause'|'confirm'} Action */
 
@@ -57,15 +56,12 @@ export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
     (e) => {
       e.preventDefault();
       const t = find(e.changedTouches);
-      if (!t || fired >= 2) return;
+      if (!t || fired) return;
       const dx = t.clientX - sx;
       const dy = t.clientY - sy;
-      // the second swipe of one gesture needs a little more travel, so a wobble never double-fires
-      const px = threshold() * (fired ? 1.4 : 1);
+      const px = threshold();
       if (Math.abs(dx) < px && Math.abs(dy) < px) return;
       fired++;
-      sx = t.clientX; // re-arm from here
-      sy = t.clientY;
       onAction(dirOf(dx, dy));
     },
     { passive: false },

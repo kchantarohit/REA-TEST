@@ -1043,7 +1043,7 @@ async function boot() {
     if (P.bounceT > 0) return false;
     const target = P.lane + dir;
     if (target < 0 || target >= T.LANES) return true; // nowhere to go: drop it
-    // a second swipe mid-change just retargets from where the courier is now (a quick double)
+    if (P.laneT < 1) return false; // lane by lane: a swipe mid-change stays buffered until this one lands
     P.laneFrom = P.lane;
     P.leftLane = P.lane;
     P.leftAt = G.run;
