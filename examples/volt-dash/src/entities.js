@@ -1,5 +1,6 @@
 // Spawns rows from the pattern generator and owns the pooled meshes for obstacles,
-// Sparks (one InstancedMesh), gems, power-up tokens and daily-word letter tokens. Positions live in track space
+// Sparks (one InstancedMesh of inked 3D bolts), gems, power-up tokens and daily-word letter
+// tokens. v4: cel-shaded materials, rounded shapes and ink hulls on everything you dodge or grab. Positions live in track space
 // (s = distance along the road); render z = -(s - d), with the hero fixed at z = 0.
 import {
   AdditiveBlending,
@@ -22,6 +23,7 @@ import {
   Shape,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
 } from 'three';
 import {
   BARRIER_D,
@@ -47,11 +49,16 @@ import {
   sliderProgress,
   sliderX,
 } from './track.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gapTexture, letterTexture, panelTexture, stripeTexture } from './textures.js';
+import { aoTexture } from './citytex.js';
+import { addInk, glow, toonMaterial } from './toon.js';
 
 const SPAWN_AHEAD = 165;
 const KEEP_BEHIND = 12;
 const MAX_CELLS = 320;
+const SPARK_SCALE = new Vector3(1.15, 1.15, 1.15);
 export const POWER_COLORS = { magnet: '#ff3d6e', spring: '#4dff88', shield: '#4dc3ff', x2: '#ffb02e', hyper: '#b36bff' };
 
 /**
@@ -61,6 +68,29 @@ export const POWER_COLORS = { magnet: '#ff3d6e', spring: '#4dff88', shield: '#4d
  * @typedef {import('./track.js').CellSpec & {mesh: Group}} LiveGem
  * @typedef {import('./track.js').CellSpec & {mesh: Group, ch: string}} LiveLetter
  */
+
+/** Smooth-normal copy of a faceted geometry, so its ink hull has no cracks. */
+function smoothCopy(geo) {
+  const g = geo.clone();
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  const m = mergeVertices(g, 1e-3);
+  m.computeVertexNormals();
+  return m;
+}
+
+/** The Spark: a chunky lightning bolt (same silhouette as the HUD icon), bevelled. */
+function boltGeometry() {
+  const sh = new Shape();
+  const pts = [[0.06, 0.42], [-0.2, -0.02], [-0.02, -0.02], [-0.1, -0.42], [0.2, 0.06], [0.02, 0.06], [0.12, 0.42]];
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) sh.lineTo(x, y);
+  sh.closePath();
+  const g = new ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 1, curveSegments: 1 });
+  g.translate(0, 0, -0.04);
+  g.computeBoundingSphere();
+  return g;
+}
 
 function rampGeometry() {
   const shape = new Shape();
@@ -75,47 +105,47 @@ function rampGeometry() {
 }
 
 export function createEntities(scene) {
-  const metal = new MeshLambertMaterial({ color: '#2b2643' });
+  const metal = toonMaterial({ color: '#3a3358' });
   const barTex = stripeTexture('#ff8a2b', '#1c1430');
-  const barMat = new MeshLambertMaterial({ map: barTex, emissive: '#ffffff', emissiveMap: barTex, emissiveIntensity: 0.4 });
+  const barMat = toonMaterial({ map: barTex, emissive: '#ffffff', emissiveMap: barTex, emissiveIntensity: 0.35 });
   const gateTex = stripeTexture('#ff3d6e', '#1c1430');
-  const gateMat = new MeshLambertMaterial({ map: gateTex, emissive: '#ffffff', emissiveMap: gateTex, emissiveIntensity: 0.45 });
-  const gateGlow = new MeshBasicMaterial({ color: '#ff6aa8' });
+  const gateMat = toonMaterial({ map: gateTex, emissive: '#ffffff', emissiveMap: gateTex, emissiveIntensity: 0.4 });
+  const gateGlow = glow('#ff6aa8');
   const podTex = panelTexture();
-  const podMats = ['#1fb8a9', '#7b5cff', '#ff9f2e'].map((c) => new MeshLambertMaterial({ color: c, map: podTex }));
-  const trimMat = new MeshBasicMaterial({ color: '#c8fbff' });
-  const lampMat = new MeshBasicMaterial({ color: '#fff3c4' });
-  const rampMat = new MeshLambertMaterial({ color: '#34305a' });
-  const chevMat = new MeshBasicMaterial({ color: '#45f3ff' });
-  const rockMat = new MeshLambertMaterial({ color: '#b5643a', flatShading: true });
-  const magmaMat = new MeshBasicMaterial({ color: '#ffb347' });
+  const podMats = ['#1fb8a9', '#7b5cff', '#ff9f2e'].map((c) => toonMaterial({ color: c, map: podTex }));
+  const trimMat = glow('#c8fbff');
+  const lampMat = glow('#fff3c4');
+  const rampMat = toonMaterial({ color: '#3d3866' });
+  const chevMat = glow('#45f3ff');
+  const rockMat = toonMaterial({ color: '#c06c3e' });
+  const magmaMat = glow('#ffb347');
   const sledTex = stripeTexture('#45f3ff', '#20344f');
-  const sledMat = new MeshLambertMaterial({ color: '#d7ecff', map: panelTexture() });
-  const sledBand = new MeshLambertMaterial({ map: sledTex, emissive: '#ffffff', emissiveMap: sledTex, emissiveIntensity: 0.5 });
+  const sledMat = toonMaterial({ color: '#dcefff', map: panelTexture() });
+  const sledBand = toonMaterial({ map: sledTex, emissive: '#ffffff', emissiveMap: sledTex, emissiveIntensity: 0.45 });
   const warnMat = new MeshBasicMaterial({ color: '#ffe14d', transparent: true, depthWrite: false });
   const beamMat = new MeshBasicMaterial({ color: '#ff2a4a', transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false });
   const idleBeamMat = new MeshBasicMaterial({ color: '#3dff8a', transparent: true, opacity: 0.22, blending: AdditiveBlending, depthWrite: false });
-  const laserPostMat = new MeshLambertMaterial({ color: '#6a6488', emissive: '#1a1630' });
+  const laserPostMat = toonMaterial({ color: '#6a6488', emissive: '#1a1630' });
   const gapMat = new MeshBasicMaterial({ map: gapTexture(), color: '#ffffff' });
-  const gapEdge = new MeshBasicMaterial({ color: '#ff9f2e' });
+  const gapEdge = glow('#ff9f2e');
 
   // Every obstacle mesh has its front face at local z = 0 and extends towards -z.
   const geo = {
-    bar: new BoxGeometry(2.0, 0.34, BARRIER_D).translate(0, BARRIER_H - 0.17, -BARRIER_D / 2),
+    bar: new RoundedBoxGeometry(2.0, 0.34, BARRIER_D, 2, 0.06).translate(0, BARRIER_H - 0.17, -BARRIER_D / 2),
     barLeg: new BoxGeometry(0.14, BARRIER_H - 0.3, 0.14).translate(0, (BARRIER_H - 0.3) / 2, -BARRIER_D / 2),
     gatePost: new BoxGeometry(0.16, 2.7, 0.16).translate(0, 1.35, -GATE_D / 2),
-    gatePanel: new BoxGeometry(2.0, 1.0, GATE_D).translate(0, GATE_BOTTOM + 0.56, -GATE_D / 2),
+    gatePanel: new RoundedBoxGeometry(2.0, 1.0, GATE_D, 2, 0.05).translate(0, GATE_BOTTOM + 0.56, -GATE_D / 2),
     gateEdge: new BoxGeometry(2.0, 0.08, GATE_D + 0.04).translate(0, GATE_BOTTOM + 0.04, -GATE_D / 2),
     gateCap: new BoxGeometry(2.3, 0.14, 0.3).translate(0, 2.72, -GATE_D / 2),
-    podBody: new BoxGeometry(1.9, POD_H, POD_LEN).translate(0, POD_H / 2, -POD_LEN / 2),
+    podBody: new RoundedBoxGeometry(1.9, POD_H, POD_LEN, 2, 0.14).translate(0, POD_H / 2, -POD_LEN / 2),
     podTrim: new BoxGeometry(0.07, 0.07, POD_LEN).translate(0, POD_H, -POD_LEN / 2),
     podLamp: new BoxGeometry(1.4, 0.14, 0.05).translate(0, 0.45, 0.02),
     ramp: rampGeometry(),
     chevron: new BoxGeometry(1.6, 0.04, 0.22),
     ring: new TorusGeometry(0.5, 0.06, 8, 28),
-    rock: new DodecahedronGeometry(ROLLER_LEN / 2, 0),
+    rock: new IcosahedronGeometry(ROLLER_LEN / 2, 1),
     rockBand: new TorusGeometry(ROLLER_LEN / 2 + 0.02, 0.09, 6, 24),
-    sled: new BoxGeometry(1.9, SLIDER_H - 0.35, SLIDER_LEN).translate(0, 0.35 + (SLIDER_H - 0.35) / 2, -SLIDER_LEN / 2),
+    sled: new RoundedBoxGeometry(1.9, SLIDER_H - 0.35, SLIDER_LEN, 2, 0.12).translate(0, 0.35 + (SLIDER_H - 0.35) / 2, -SLIDER_LEN / 2),
     sledBand: new BoxGeometry(1.94, 0.3, SLIDER_LEN + 0.04).translate(0, 1.2, -SLIDER_LEN / 2),
     sledSkid: new BoxGeometry(1.5, 0.12, SLIDER_LEN - 0.6).translate(0, 0.2, -SLIDER_LEN / 2),
     arrowHead: new ConeGeometry(0.55, 0.8, 3).rotateZ(-Math.PI / 2),
@@ -130,8 +160,20 @@ export function createEntities(scene) {
     gem: new OctahedronGeometry(0.34, 0).scale(1, 1.25, 1),
   };
 
+  // soft contact shadow under every obstacle, so nothing floats on the asphalt
+  const aoMat = new MeshBasicMaterial({ map: aoTexture(), transparent: true, depthWrite: false, color: '#000000' });
+  const aoGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const AO = { barrier: [2.6, 1.0, 0], gate: [2.6, 0.9, 0], roller: [2.2, 2.2, -ROLLER_LEN / 2], slider: [2.6, SLIDER_LEN + 0.6, -SLIDER_LEN / 2], laser: [2.4, 0.9, 0], pod: [2.7, POD_LEN + 0.8, -POD_LEN / 2] };
   function build(kind) {
     const g = new Group();
+    if (AO[kind]) {
+      const [w, d, z] = AO[kind];
+      const ao = new Mesh(aoGeo, aoMat);
+      ao.scale.set(w, 1, d);
+      ao.position.set(0, 0.015, z);
+      ao.renderOrder = 1;
+      g.add(ao);
+    }
     const add = (geometry, material, x = 0) => {
       const m = new Mesh(geometry, material);
       m.position.x = x;
@@ -139,20 +181,20 @@ export function createEntities(scene) {
       return m;
     };
     if (kind === 'barrier') {
-      add(geo.bar, barMat);
+      addInk(add(geo.bar, barMat));
       add(geo.barLeg, metal, -0.8);
       add(geo.barLeg, metal, 0.8);
     } else if (kind === 'gate') {
       add(geo.gatePost, metal, -1.02);
       add(geo.gatePost, metal, 1.02);
-      add(geo.gatePanel, gateMat);
+      addInk(add(geo.gatePanel, gateMat));
       add(geo.gateEdge, gateGlow);
       add(geo.gateCap, metal);
     } else if (kind === 'roller') {
       const spinner = new Group();
       spinner.position.y = ROLLER_LEN / 2;
       spinner.position.z = -ROLLER_LEN / 2;
-      spinner.add(new Mesh(geo.rock, rockMat));
+      addInk(spinner.add(new Mesh(geo.rock, rockMat)).children[0]);
       const band = new Mesh(geo.rockBand, magmaMat);
       band.rotation.y = Math.PI / 2;
       spinner.add(band);
@@ -164,7 +206,9 @@ export function createEntities(scene) {
       g.userData.spinner = spinner;
     } else if (kind === 'slider') {
       const body = new Group();
-      body.add(new Mesh(geo.sled, sledMat), new Mesh(geo.sledBand, sledBand), new Mesh(geo.sledSkid, chevMat));
+      const sled = new Mesh(geo.sled, sledMat);
+      addInk(sled);
+      body.add(sled, new Mesh(geo.sledBand, sledBand), new Mesh(geo.sledSkid, chevMat));
       const arrow = new Group();
       const head = new Mesh(geo.arrowHead, warnMat);
       head.position.x = 0.5;
@@ -181,7 +225,7 @@ export function createEntities(scene) {
     } else if (kind === 'laser') {
       add(geo.laserPost, laserPostMat, -LANE_W / 2 + 0.15);
       add(geo.laserPost, laserPostMat, LANE_W / 2 - 0.15);
-      const headMat = new MeshBasicMaterial({ color: '#ff2a4a' });
+      const headMat = glow('#ff2a4a');
       add(geo.laserHead, headMat, -LANE_W / 2 + 0.15);
       add(geo.laserHead, headMat, LANE_W / 2 - 0.15);
       add(geo.laserFloor, headMat);
@@ -200,6 +244,7 @@ export function createEntities(scene) {
       back.position.set(0, 0.03, -GAP_LEN);
     } else {
       g.userData.body = add(geo.podBody, podMats[0]);
+      addInk(g.userData.body);
       add(geo.podTrim, trimMat, -0.95);
       add(geo.podTrim, trimMat, 0.95);
       add(geo.podLamp, lampMat);
@@ -222,8 +267,8 @@ export function createEntities(scene) {
   function buildPower(kind) {
     const g = new Group();
     const color = POWER_COLORS[kind];
-    g.add(new Mesh(geo.ring, new MeshBasicMaterial({ color })));
-    const core = new MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.55, flatShading: true });
+    g.add(new Mesh(geo.ring, glow(color)));
+    const core = toonMaterial({ color, emissive: color, emissiveIntensity: 0.5 });
     if (kind === 'magnet') {
       const u = new Mesh(new TorusGeometry(0.2, 0.08, 8, 16, Math.PI), core);
       u.rotation.z = Math.PI;
@@ -253,25 +298,25 @@ export function createEntities(scene) {
         g.add(b);
       }
     }
+    for (const c of g.children.slice(1)) addInk(c);
     scene.add(g);
     return g;
   }
 
-  const cellMesh = new InstancedMesh(
-    new OctahedronGeometry(0.3, 0).scale(1, 1.4, 1),
-    new MeshLambertMaterial({ color: '#ffe066', emissive: '#d99a00', flatShading: true }),
-    MAX_CELLS,
-  );
+  const bolt = boltGeometry();
+  const cellMesh = new InstancedMesh(bolt, toonMaterial({ color: '#ffd84a', emissive: '#e09a00', emissiveIntensity: 0.55 }), MAX_CELLS);
   cellMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   cellMesh.frustumCulled = false; // instances move every frame; bounds would go stale
   cellMesh.count = 0;
   scene.add(cellMesh);
+  const cellInk = addInk(cellMesh, undefined, smoothCopy(bolt));
 
-  const gemMat = new MeshLambertMaterial({ color: '#ff4fd8', emissive: '#a0168a', flatShading: true });
-  const gemRing = new MeshBasicMaterial({ color: '#ffd1f5' });
+  const gemMat = toonMaterial({ color: '#ff4fd8', emissive: '#a0168a', emissiveIntensity: 0.6 });
+  const gemRing = glow('#ffd1f5');
+  const gemHull = smoothCopy(geo.gem);
   function buildGem() {
     const g = new Group();
-    g.add(new Mesh(geo.gem, gemMat));
+    addInk(g.add(new Mesh(geo.gem, gemMat)).children[0], undefined, gemHull);
     const r = new Mesh(geo.ring, gemRing);
     r.scale.setScalar(0.9);
     g.add(r);
@@ -280,7 +325,7 @@ export function createEntities(scene) {
   }
 
   const letterTex = {};
-  const letterRim = new MeshLambertMaterial({ color: '#ff4f7b', emissive: '#5a0f2a' });
+  const letterRim = toonMaterial({ color: '#ff4f7b', emissive: '#5a0f2a' });
   function buildLetter() {
     const g = new Group();
     const face = new Mesh(new PlaneGeometry(0.9, 0.9), new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false }));
@@ -478,12 +523,13 @@ export function createEntities(scene) {
       beamMat.opacity = 0.7 + 0.3 * Math.sin(time * 40);
       let n = 0;
       for (const c of cells) {
-        m4.makeRotationY(time * 3 + c.s * 0.35);
+        m4.makeRotationY(time * 3 + c.s * 0.35).scale(SPARK_SCALE);
         if (c.pulled) m4.setPosition(c.px, c.py, c.pz);
         else m4.setPosition(c.x, c.y + Math.sin(time * 4 + c.s) * 0.08, -(c.s - d));
         cellMesh.setMatrixAt(n++, m4);
       }
       cellMesh.count = n;
+      cellInk.count = n;
       cellMesh.instanceMatrix.needsUpdate = true;
       for (const p of powers) {
         p.mesh.position.set(laneX(p.lane), p.y + Math.sin(time * 3) * 0.15, -(p.s - d));

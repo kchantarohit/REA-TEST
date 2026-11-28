@@ -6,6 +6,7 @@ import {
 } from './catalog.js';
 import { STAGE_COLORS } from './track.js';
 import { ICONS, icon } from './icons.js';
+import { CREDITS } from './credits.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -20,6 +21,7 @@ const TILE = {
   magnet: '#ff8aa6', spring: '#7ff0b0', shield: '#7fe3ff', x2: '#ffd36b', hyper: '#c9a8ff',
   headstart: '#c9a8ff', revive: '#ff8aa6', booster: '#ffd36b', scooter: '#7fe3ff', mystery: '#f5b98a',
 };
+const GFX_NOTE = { low: 'Fastest. No outlines or glow', medium: 'Outlines and particles', high: 'Adds glow and colour grading' };
 const TONE = { good: '#7ff0b0', bad: '#ff8a8e', gold: '#ffd36b', info: '#7fe3ff' };
 const TUTORIAL = [null, ['swipeH', 'Swipe left or right to switch lanes'], ['swipeUp', 'Swipe up to jump'], ['swipeDown', 'Swipe down to slide']];
 const STAT_ROWS = [
@@ -144,6 +146,12 @@ export function createUI(h) {
   }
 
   // ---------- menu rendering ----------
+  /** Portrait source: (id, outfit) -> image URL rendered from the 3D model, or '' (set by main.js). */
+  let portraitOf = () => '';
+  const portrait = (c, outfit) => {
+    const url = portraitOf(c.id, outfit);
+    return url ? `<img src="${url}" alt="" draggable="false">` : avatarSvg(c, outfit);
+  };
   const charOf = (S) => CHARACTERS.find((x) => x.id === S.selected) || CHARACTERS[0];
   const wornOf = (S, c) => c.outfits[S.outfits[c.id].sel];
 
@@ -153,7 +161,8 @@ export function createUI(h) {
     $('cur-cells').textContent = fmt(S.cells);
     $('cur-gems').textContent = fmt(S.gems);
     const c = charOf(S);
-    $('avatar').innerHTML = avatarSvg(c, wornOf(S, c));
+    $('avatar').innerHTML = portrait(c, wornOf(S, c));
+    $('avatar').style.background = c.color;
   }
 
   function renderHome(S, v) {
@@ -201,7 +210,12 @@ export function createUI(h) {
     const lvl = S.chars[c.id] || 0;
     const owned = lvl > 0;
     $('char-count').textContent = `${Object.keys(S.chars).length} of ${CHARACTERS.length} hired`;
-    $('char-dots').innerHTML = CHARACTERS.map((_, i) => `<i class="${i === v.charIndex ? 'on' : ''}"></i>`).join('');
+    // crew strip: a portrait of every courier (rendered from their model), tap to jump to them
+    $('char-dots').innerHTML = CHARACTERS.map((ch, i) => {
+      const own = !!S.chars[ch.id];
+      const worn = ch.outfits[S.outfits[ch.id].sel];
+      return `<button class="crew-face ${i === v.charIndex ? 'on' : ''} ${own ? '' : 'locked'}" style="--c:${ch.color}" data-act="char-pick" data-arg="${i}" aria-label="${esc(ch.name)}${own ? '' : ', not hired yet'}">${portrait(ch, worn)}${own ? '' : `<span class="lock">${icon('lock')}</span>`}</button>`;
+    }).join('');
     const shownLvl = Math.max(1, lvl);
     const stars = Array.from({ length: MAX_CHAR_LEVEL }, (_, i) => icon('star', `ic ${i < lvl ? 'on' : ''}`)).join('');
     const cost = owned ? charUpgradeCost(lvl) : null;
@@ -305,11 +319,19 @@ export function createUI(h) {
       const row = (ic, label, key) => `<div class="set-row">${icon(ic)}<span class="lbl">${label}</span>${sw(st[key], 'set', key, label)}</div>`;
       return `<div class="sheet">${sheetHead('Settings')}
         ${row('sound', 'Sound effects', 'sound')}${row('music', 'Music', 'music')}${row('vibe', 'Vibration', 'vibe')}
-        <div class="set-row">${icon('quality')}<span class="lbl">Graphics<br><small style="font-size:12px;color:var(--text-3);font-weight:600">Low trims weather and particles</small></span><div class="seg">
-          <button class="${st.quality === 'low' ? 'on' : ''}" data-act="quality" data-arg="low">Low</button>
-          <button class="${st.quality === 'high' ? 'on' : ''}" data-act="quality" data-arg="high">High</button></div></div>
+        <div class="set-row">${icon('quality')}<span class="lbl">Graphics<small class="sub">${GFX_NOTE[st.quality] || ''}</small></span><div class="seg three">
+          ${['low', 'medium', 'high'].map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-act="quality" data-arg="${q}" aria-pressed="${st.quality === q}">${q === 'medium' ? 'Med' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
+        <div class="set-row">${icon('star')}<span class="lbl">Credits<small class="sub">Who made what, and the licences</small></span><button class="btn sm ghost" data-act="credits">View</button></div>
         <div class="set-row" style="border:0">${icon('reset')}<span class="lbl">Progress</span><button class="btn sm danger" data-act="reset">Reset</button></div>
-        <div class="version">Volt Dash 3.0 &middot; plays offline</div></div>`;
+        <div class="version">Volt Dash 4.0 &middot; plays offline</div></div>`;
+    },
+    credits() {
+      const rows = CREDITS.map((c) => `<div class="label credit">
+          <h3>${esc(c.name)}</h3><p class="what">${esc(c.what)}</p><p>${esc(c.by)}</p>
+          <p class="lic">${esc(c.license)}${c.url ? ` &middot; <span class="url">${esc(c.url.replace('https://', ''))}</span>` : ''}</p>
+          ${c.text ? `<details><summary>Licence text</summary><pre>${esc(c.text)}</pre></details>` : ''}</div>`).join('');
+      return `<div class="sheet tall">${sheetHead('Credits', 'Volt Dash is original work. These are the parts we did not make.')}
+        <div class="scroll">${rows}</div></div>`;
     },
     loadout(S) {
       const rows = Object.entries(ITEMS).filter(([, it]) => it.loadout).map(([k, it]) => {
@@ -470,6 +492,10 @@ export function createUI(h) {
     },
     openSheet(name, S, v) {
       openLayer(SHEETS[name](S, v), name === 'confirm', name);
+    },
+    /** @param {(id: string, outfit: object) => string} fn */
+    setPortraits(fn) {
+      portraitOf = fn;
     },
     /** @returns {boolean} whether a sheet was open */
     closeSheet() {

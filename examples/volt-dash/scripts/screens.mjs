@@ -1,10 +1,12 @@
 // Headless check of the built android/assets/index.html at a phone viewport (390x844,
-// touch, DPR 1). Walks every v3 screen: v1 -> v3 and v2 -> v3 save migration, real
-// purchases with seeded currency, the six couriers and an outfit purchase, the Kick
-// Scooter, Clank's chase (intro, closing in after a stumble, caught), the combo popup, the
-// daily word hunt, trophies + logbook, stages 1-5 (debug ?stage=N), revive + results,
-// settings, the first-run tutorial and Back-button routing. Saves PNGs to out/screens-v3/
-// and fails on any console or page error.
+// touch, DPR 1, SwiftShader WebGL). Walks every screen: v1/v2/v3 -> v4 save migration, real
+// purchases with seeded currency, the six v4 couriers (portraits in the crew strip) and an
+// outfit purchase, the Kick Scooter, Clank's chase (intro, closing in with the runner kept
+// visible, caught), jump / roll / land frames, the combo popup, the daily word hunt, trophies
+// + logbook, stages 1-5 in High plus one in Medium and Low, rain puddles, revive + results,
+// settings (3 graphics tiers) + credits, the first-run tutorial and Back-button routing.
+// Logs rough frame times per graphics tier (software rendering: only relative).
+// Saves PNGs to out/screens-v4/ and fails on any console or page error.
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,10 +17,11 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright'); // preinstalled globally (NODE_PATH), not a project dependency
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const shots = resolve(root, 'out/screens-v3');
+const shots = resolve(root, 'out/screens-v4');
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
 const base = pathToFileURL(resolve(root, 'android/assets/index.html')).href;
+const SAVE4 = 'voltdash.save.v4';
 const SAVE3 = 'voltdash.save.v3';
 const SAVE2 = 'voltdash.save.v2';
 const d = new Date();
@@ -62,10 +65,10 @@ async function newPage(viewport = { width: 390, height: 844 }) {
 
 /** A mid-game v3 save: plenty of currency, one of each supply, some stats and trophies. */
 const seeded = {
-  v: 3, best: 8250, cells: 24000, gems: 80, level: 7, xp: 420, tutorialDone: true, runs: 12,
+  v: 4, settings: { sound: true, music: true, vibe: true, quality: 'high' }, best: 8250, cells: 24000, gems: 80, level: 7, xp: 420, tutorialDone: true, runs: 12,
   items: { headstart: 2, revive: 1, booster: 1, mystery: 1, scooter: 2 },
   upgrades: { magnet: 1, spring: 3, shield: 2, x2: 1, hyper: 2 },
-  chars: { rio: 2, tomas: 1 },
+  chars: { rio: 2, tomas: 1, esme: 1 },
   selected: 'rio',
   missions: { tier: 3, progress: [999999, 40, 2], claimed: [false, false, false] },
   daily: { last: '', streak: 0 },
@@ -79,7 +82,7 @@ async function seed(h, data, query = '?seed=7&debug=1') {
   await h.page.evaluate(([k, v]) => {
     localStorage.clear();
     localStorage.setItem(k, v);
-  }, [SAVE3, JSON.stringify(data)]);
+  }, [SAVE4, JSON.stringify(data)]);
   await h.page.goto(base + query);
   await h.wait(1300);
 }
@@ -102,12 +105,12 @@ async function startRun(h) {
   await h.page.goto(base);
   await h.wait(1200);
   const s = await h.save();
-  assert.equal(s.v, 3);
+  assert.equal(s.v, 4);
   assert.equal(s.best, 4321, 'v1 best score carries over');
   assert.equal(s.cells, 987, 'v1 currency carries over');
   assert.equal(s.settings.sound, false, 'v1 mute carries over');
   assert.equal(s.tutorialDone, true, 'v1 players skip the tutorial');
-  console.log('v1 -> v3 ok', { best: s.best, cells: s.cells });
+  console.log('v1 -> v4 ok', { best: s.best, cells: s.cells, quality: s.settings.quality });
   await h.context.close();
 }
 {
@@ -130,9 +133,29 @@ async function startRun(h) {
   for (const k of ['best', 'cells', 'gems', 'level', 'xp']) assert.equal(s[k], v2[k], `v2 ${k} carries over`);
   assert.deepEqual(s.upgrades, v2.upgrades);
   assert.equal(s.missions.tier, 3);
-  assert.ok(await h.page.evaluate((k) => !!localStorage.getItem(k), SAVE3), 'v3 save written');
-  console.log('v2 -> v3 ok', { chars: s.chars, selected: s.selected });
-  await h.shot('00-migrated-from-v2');
+  assert.ok(await h.page.evaluate((k) => !!localStorage.getItem(k), SAVE4), 'v4 save written');
+  console.log('v2 -> v4 ok', { chars: s.chars, selected: s.selected });
+  await h.context.close();
+}
+{
+  const h = await newPage();
+  const v3 = { ...seeded, v: 3, settings: { sound: true, music: false, vibe: true, quality: 'high' }, outfits: { rio: { own: [0, 1], sel: 1 } } };
+  await h.page.goto(base);
+  await h.page.evaluate(([k, v]) => {
+    localStorage.clear();
+    localStorage.setItem(k, v);
+  }, [SAVE3, JSON.stringify(v3)]);
+  await h.page.goto(base);
+  await h.wait(1500);
+  const s = await h.save();
+  assert.equal(s.v, 4);
+  for (const k of ['best', 'cells', 'gems', 'level', 'xp']) assert.equal(s[k], v3[k], `v3 ${k} carries over`);
+  assert.deepEqual(s.outfits.rio, { own: [0, 1], sel: 1 }, 'v3 outfits carry over');
+  assert.equal(s.settings.music, false);
+  assert.ok(['low', 'medium', 'high'].includes(s.settings.quality), 'v3 default "high" was re-detected');
+  assert.ok(await h.page.evaluate(([a, b]) => !!localStorage.getItem(a) && !!localStorage.getItem(b), [SAVE4, SAVE3]), 'v4 written, v3 kept');
+  console.log('v3 -> v4 ok', { quality: s.settings.quality, rioOutfit: s.outfits.rio });
+  await h.shot('00-migrated-from-v3');
   await h.context.close();
 }
 
@@ -172,6 +195,8 @@ async function startRun(h) {
   await h.tap('.nav-btn[data-tab="chars"]');
   await h.wait(900);
   const crew = ['rio', 'mina', 'tomas', 'esme', 'noor', 'oskar'];
+  assert.equal(await h.page.locator('#char-dots .crew-face img').count(), 6, 'crew strip shows six model portraits');
+  assert.equal(await h.page.locator('#avatar img').count(), 1, 'profile avatar is a model portrait');
   for (let i = 0; i < crew.length; i++) {
     if (i) {
       await h.tap('#char-next');
@@ -179,9 +204,9 @@ async function startRun(h) {
     }
     await h.shot(`04-crew-${i + 1}-${crew[i]}`);
   }
-  await h.tap('#char-next'); // back to Rio
-  await h.tap('#char-next'); // Mina
+  await h.tap('.crew-face[data-arg="1"]'); // portrait strip jumps straight to Mina
   await h.wait(300);
+  assert.equal((await h.state()).tab, 'chars');
   await h.tap('[data-act="char-unlock"][data-arg="mina"]');
   await h.wait(300);
   s = await h.save();
@@ -238,14 +263,26 @@ async function startRun(h) {
   await h.tap('#btn-settings');
   await h.wait(500);
   await h.tap('[data-act="set"][data-arg="music"]');
-  await h.tap('[data-act="quality"][data-arg="low"]');
-  await h.wait(300);
+  assert.equal(await h.page.locator('[data-act="quality"]').count(), 3, 'Low / Medium / High');
+  for (const q of ['low', 'medium', 'high']) {
+    await h.tap(`[data-act="quality"][data-arg="${q}"]`);
+    await h.wait(300);
+    assert.equal((await h.save()).settings.quality, q, `graphics ${q} saved`);
+  }
   s = await h.save();
   assert.equal(s.settings.music, false);
-  assert.equal(s.settings.quality, 'low');
-  await h.tap('[data-act="quality"][data-arg="high"]');
-  await h.wait(300);
   await h.shot('10-settings');
+  await h.tap('[data-act="credits"]');
+  await h.wait(600);
+  assert.equal((await h.state()).sheet, 'credits');
+  const creditText = await h.page.locator('.sheet').innerText();
+  for (const t of ['Bricolage Grotesque', 'SIL Open Font License', 'three.js', 'MIT License']) assert.ok(creditText.includes(t), `credits list ${t}`);
+  await h.shot('10c-credits');
+  await h.tap('.credit details summary');
+  await h.wait(300);
+  await h.shot('10d-credits-licence');
+  assert.equal(await h.back(), 'closed', 'Back closes Credits');
+  assert.equal((await h.state()).sheet, 'settings', 'and returns to Settings');
   await h.tap('[data-act="reset"]');
   await h.wait(400);
   await h.shot('10b-reset-confirm');
@@ -271,7 +308,8 @@ async function startRun(h) {
   assert.equal(st.chase, 'intro');
   assert.ok(st.gap <= 2.4, 'Clank visible right behind the runner');
   await h.shot('12b-start-chase-view');
-  await h.wait(1500);
+  // software GL runs the sim slower than the wall clock: wait on game state, not time
+  await h.page.waitForFunction(() => window.__voltState().chase === 'away', null, { timeout: 30_000 });
   st = await h.state();
   assert.equal(st.chase, 'away', 'Clank drops back after the intro');
   // Controls: keyboard and touch swipes.
@@ -283,13 +321,34 @@ async function startRun(h) {
   assert.equal((await h.state()).lane, 1, 'swipe right');
   // Clank closes in after a stumble.
   await h.dbg('stumble');
-  await h.wait(1300);
+  await h.page.waitForFunction(() => window.__voltState().gap <= 2.4, null, { timeout: 15_000 });
+  await h.wait(500);
   st = await h.state();
   assert.equal(st.chase, 'close');
   assert.ok(st.gap <= 2.4, 'Clank closes the gap');
+  assert.ok(!st.clankCovers || st.clankFade < 0.6, `runner stays visible (covers=${st.clankCovers}, fade=${st.clankFade})`);
+  console.log('Clank close: covers', st.clankCovers, 'fade', st.clankFade);
   await h.shot('13-clank-closing-in');
-  await h.page.waitForFunction(() => window.__voltState().chase === 'away', null, { timeout: 10_000 });
-  console.log('Clank fell back after ~6 s without stumbles');
+  await h.page.waitForFunction(() => window.__voltState().chase === 'away', null, { timeout: 60_000 });
+  console.log('Clank fell back after ~6 s (game time) without stumbles');
+  // Jump, landing squash and roll frames.
+  await h.page.waitForFunction(() => window.__voltState().chase === 'away', null, { timeout: 15_000 }).catch(() => {});
+  // clear road (no pod to run up onto) and feet on the asphalt, then jump
+  await h.page.waitForFunction(() => {
+    const st = window.__voltState();
+    return st.grounded && st.y < 0.05 && !st.ahead.some((o) => o.a > -6 && o.a < 16);
+  }, null, { timeout: 120_000, polling: 16 });
+  await h.page.keyboard.press('ArrowUp');
+  await h.page.waitForFunction(() => window.__voltState().y > 0.9, null, { timeout: 5000, polling: 16 });
+  await h.shot('14j-jump');
+  await h.page.waitForFunction(() => window.__voltState().grounded, null, { timeout: 5000, polling: 8 });
+  await h.shot('14k-land');
+  await h.wait(250);
+  await h.page.keyboard.press('ArrowDown');
+  await h.page.waitForFunction(() => window.__voltState().rolling, null, { timeout: 3000, polling: 8 });
+  await h.wait(90);
+  await h.shot('14r-roll');
+  await h.wait(800);
   // Combo popup.
   await h.dbg('trick', 3);
   await h.wait(170);
@@ -299,7 +358,7 @@ async function startRun(h) {
   await h.wait(200);
   await h.shot('14b-combo-great');
   // A daily-word letter on the road.
-  await h.page.waitForFunction(() => window.__voltState().letters.some((l) => l.a > 9 && l.a < 22), null, { timeout: 120_000, polling: 50 });
+  await h.page.waitForFunction(() => window.__voltState().letters.some((l) => l.a > 9 && l.a < 22), null, { timeout: 300_000, polling: 50 });
   await h.shot('15-letter-token');
   assert.equal(await h.back(), 'paused', 'Back in a run pauses');
   await h.wait(200);
@@ -312,7 +371,7 @@ async function startRun(h) {
   const h = await newPage();
   await seed(h, { ...seeded, loadout: { ...quiet, scooter: true } }, '?seed=9&debug=1&god=1');
   await startRun(h);
-  await h.wait(3600); // after Clank's intro, so the ride is in clear view
+  await h.page.waitForFunction(() => window.__voltState().chase === 'away' && window.__voltState().gap > 8, null, { timeout: 60_000 }); // Clank out of the shot
   await h.page.waitForFunction(() => {
     const s = window.__voltState();
     return !s.ahead.some((o) => o.a > -3 && o.a < 16);
@@ -333,7 +392,8 @@ async function startRun(h) {
   await h.dbg('stumble');
   await h.wait(400);
   await h.dbg('stumble');
-  await h.wait(700);
+  await h.page.waitForFunction(() => window.__voltState().mode === 'dying', null, { timeout: 10_000 });
+  await h.wait(500);
   let st = await h.state();
   assert.equal(st.mode, 'dying');
   assert.equal(st.cause, 'caught', 'second stumble while close = caught');
@@ -346,7 +406,7 @@ async function startRun(h) {
   st = await h.state();
   assert.equal(st.mode, 'playing', 'gem revive resumes the run');
   assert.equal(st.chase, 'away', 'Clank lets go after a revive');
-  await h.page.waitForSelector('#revive:not([hidden])', { timeout: 180_000 });
+  await h.page.waitForSelector('#revive:not([hidden])', { timeout: 400_000 });
   await h.tap('#btn-revive-skip');
   await h.page.waitForSelector('#over:not([hidden])', { timeout: 10_000 });
   await h.wait(1700);
@@ -358,18 +418,43 @@ async function startRun(h) {
   await h.context.close();
 }
 
-// ---------- 6. stages 1-5 (debug ?stage=N; god mode keeps the courier alive for the shot) ----------
-for (const n of [1, 2, 3, 4, 5]) {
+// ---------- 6. stages 1-5 in High, stage 1 in Medium and Low, frame time per tier ----------
+const frameMs = {};
+async function frameTime(h) {
+  return h.page.evaluate(() => new Promise((res) => {
+    const t = [];
+    let last = performance.now();
+    const tick = (now) => {
+      t.push(now - last);
+      last = now;
+      if (t.length < 90) requestAnimationFrame(tick);
+      else {
+        t.sort((a, b) => a - b);
+        res({ median: Math.round(t[45] * 10) / 10, p90: Math.round(t[81] * 10) / 10 });
+      }
+    };
+    requestAnimationFrame(tick);
+  }));
+}
+for (const [n, q] of [[1, 'high'], [2, 'high'], [3, 'high'], [4, 'high'], [5, 'high'], [1, 'medium'], [1, 'low']]) {
   const h = await newPage();
-  await seed(h, { ...seeded, loadout: { ...quiet } }, `?seed=${11 + n}&stage=${n}&god=1&debug=1`);
+  await seed(h, { ...seeded, settings: { ...seeded.settings, quality: q }, loadout: { ...quiet } }, `?seed=${11 + n}&stage=${n}&god=1&debug=1`);
   await startRun(h);
   await h.wait(2200);
   assert.equal((await h.state()).stage, n, `debug param starts in stage ${n}`);
+  assert.equal((await h.state()).quality, q);
+  if (n === 1) frameMs[q] = { ...(await frameTime(h)), ...(await h.page.evaluate(() => window.__voltDebug.info())) };
   const kind = { 1: 'pod', 2: 'roller', 3: 'slider', 4: 'laser', 5: 'gap' }[n];
-  await h.page.waitForFunction((k) => window.__voltState().ahead.some((o) => o.k === k && o.a > 8 && o.a < 22), kind, { timeout: 120_000, polling: 50 });
-  await h.shot(`20-stage${n}`);
+  await h.page.waitForFunction((k) => window.__voltState().ahead.some((o) => o.k === k && o.a > 8 && o.a < 22), kind, { timeout: 180_000, polling: 50 });
+  await h.shot(`20-stage${n}-${q}`);
+  if (n === 4) {
+    // rain: wait for a puddle-heavy stretch with nothing right in front, for the reflections shot
+    await h.wait(1500);
+    await h.shot('20-stage4-rain-puddles');
+  }
   await h.context.close();
 }
+console.log('frame time per tier (stage 1, SwiftShader software GL; median/p90 ms, draw calls, triangles):', JSON.stringify(frameMs));
 
 // ---------- 7. first-run tutorial on a fresh install ----------
 {

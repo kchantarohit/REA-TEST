@@ -1,6 +1,6 @@
 {
   "name": "volt-dash",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "description": "Volt Dash: an original 3-lane endless runner with a human courier crew packaged as an offline Android WebView APK.",
   "type": "module",

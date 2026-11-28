@@ -1,5 +1,6 @@
 // The hero rig: positions, leans, squashes, flips and rolls whichever courier model
-// is selected (characters.js), and carries the Kick Scooter when one is ridden. Faces -z while running (the chase camera sees its back);
+// is selected (v4 skinned models from crew.js; the v3 primitive rig in characters.js is the
+// fallback if the WebView cannot decode the .glb), and carries the Kick Scooter when one is ridden. Faces -z while running (the chase camera sees its back);
 // faces the camera on menus. The collision box is the same for every character.
 import {
   AdditiveBlending,
@@ -11,13 +12,25 @@ import {
   SphereGeometry,
 } from 'three';
 import { LANE_TIME, LANE_W } from './track.js';
-import { buildModel } from './characters.js';
+import { buildModel as buildPrimitive } from './characters.js';
+import { buildCrewModel, crewLoaded } from './crew.js';
 import { buildScooter } from './vehicles.js';
 import { blobTexture } from './textures.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (t) => t * t * (3 - 2 * t);
+/** A courier model: the skinned v4 mesh when it loaded, else the v3 primitive rig. */
+export function buildModel(id) {
+  if (crewLoaded()) {
+    try {
+      return buildCrewModel(id);
+    } catch (err) {
+      console.warn('crew model failed, using the primitive rig', err);
+    }
+  }
+  return buildPrimitive(id);
+}
 
 /**
  * @typedef {{time: number, running: boolean, speed: number, x: number, y: number, floor: number,
@@ -68,6 +81,13 @@ export function createHero(scene) {
     }
     if (outfit) model.setOutfit(outfit);
   }
+  /** Re-create cached models (after the crew .glb finished loading). */
+  function rebuild() {
+    for (const k of Object.keys(cache)) delete cache[k];
+    const id = modelId;
+    modelId = '';
+    setModel(id);
+  }
   setModel('rio');
 
   // Kick Scooter: rides inside the spin group so jump flips become scooter tricks.
@@ -77,11 +97,15 @@ export function createHero(scene) {
   spin.add(scooter.group);
   const wreck = { t: 1, vx: 0 }; // a broken scooter tumbling away
 
-  const st = { flipT: 1, landK: 0, stumbleK: 0, rollK: 0, lean: 0, yaw: 0, bob: 0, crashK: 0, crashed: false, caught: false, facing: Math.PI, blink: 2, popK: 0 };
-  const ctx = { lean: 0, crashed: false, eyesOpen: true, time: 0, running: false, speed: 0, vy: 0, grounded: true, rolling: false, ride: false, caught: false };
+  const st = { flipT: 1, landK: 0, jumpK: 0, stumbleK: 0, rollK: 0, lean: 0, yaw: 0, bob: 0, crashK: 0, crashed: false, caught: false, facing: Math.PI, blink: 2, popK: 0 };
+  const ctx = { lean: 0, crashed: false, eyesOpen: true, time: 0, running: false, speed: 0, vy: 0, grounded: true, rolling: false, ride: false, caught: false, laneVel: 0 };
 
   return {
     setModel,
+    rebuild,
+    get model() {
+      return model;
+    },
     get modelId() {
       return modelId;
     },
@@ -113,8 +137,10 @@ export function createHero(scene) {
       st.crashed = true;
       st.caught = true;
     },
-    jump() {
-      st.flipT = 0;
+    /** @param {boolean} [flip] spring-boot and scooter jumps flip; plain jumps show the jump pose */
+    jump(flip = false) {
+      st.jumpK = 1;
+      if (flip) st.flipT = 0;
     },
     land(k) {
       st.landK = Math.max(st.landK, k);
@@ -149,10 +175,12 @@ export function createHero(scene) {
 
       st.rollK += ((s.rolling ? 1 : 0) - st.rollK) * k(20);
       st.landK = Math.max(0, st.landK - dt * 5);
+      st.jumpK = Math.max(0, st.jumpK - dt * 4);
       st.popK = Math.max(0, st.popK - dt * 2.2);
       const pop = Math.sin(st.popK * Math.PI);
-      const sy = (1 - model.rollSquash * st.rollK) * (1 - 0.25 * st.landK) * (1 + 0.12 * pop);
-      const sxz = (1 + 0.16 * st.rollK) * (1 + 0.14 * st.landK) * (1 - 0.06 * pop);
+      const stretch = Math.sin(Math.min(1, st.jumpK * 1.4) * Math.PI) * 0.16; // take-off stretch, then settle
+      const sy = (1 - model.rollSquash * st.rollK) * (1 - 0.25 * st.landK) * (1 + 0.12 * pop) * (1 + stretch);
+      const sxz = (1 + 0.16 * st.rollK) * (1 + 0.14 * st.landK) * (1 - 0.06 * pop) * (1 - stretch * 0.45);
       squash.scale.set(sxz, sy, sxz);
       st.bob += dt * (s.running ? 16 : 3);
       const bobY = s.running ? (s.grounded ? Math.abs(Math.sin(st.bob)) * 0.07 : 0) : 0.05 + Math.sin(st.bob) * 0.05;
@@ -176,7 +204,7 @@ export function createHero(scene) {
       Object.assign(ctx, {
         lean: st.lean, crashed: st.crashed, eyesOpen: st.crashed || st.blink > 0, time: s.time,
         running: s.running, speed: s.speed, vy: s.vy, grounded: s.grounded, rolling: s.rolling, ride: !!s.ride && scooter.group.visible,
-        caught: st.caught,
+        caught: st.caught, laneVel: s.laneVel,
       });
       model.update(dt, ctx);
       if (scooter.group.visible) {

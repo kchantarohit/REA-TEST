@@ -26,12 +26,14 @@ A street-level city adventure starring a crew of six human runners, chased by Cl
 
 - Fully offline: no network, no fonts or assets fetched at runtime; everything ships inside one index.html.
 - Android hardware Back is routed through `window.__onBack` (sheet, pause, results, tab, exit).
-- Saves live in localStorage and must migrate v1 -> v2 -> v3 without losing currencies, upgrades, items, owned characters, missions or best score.
+- Saves live in localStorage and must migrate v1 -> v2 -> v3 -> v4 without losing currencies, upgrades, items, owned characters, outfits, missions or best score.
 
 ## Capabilities and Constraints
 
-- Three.js 0.170 scene; characters and the chaser are built from primitives (no model files).
-- Low graphics setting must cut particles and weather.
+- Three.js 0.170 scene. Since v4 the six couriers are skinned glTF models authored from code in Blender (`art/build_models.py` -> `src/models/crew.glb`), inlined into index.html as base64; Clank, obstacles and the city are built from three.js geometry and canvas textures. The v3 primitive couriers remain as a fallback if the WebView cannot decode the model.
+- Graphics tiers Low / Medium / High, auto-detected on first boot (GPU string, cores, memory, max texture size), changeable in Settings. Medium must hold 60 fps on mid-range Android; Low drops outlines, post-processing and most particles.
+- Every third-party asset is listed in ASSETS.md and in Settings > Credits with its licence text.
+- Low graphics must cut particles, weather, outlines and post-processing.
 - Tap targets >= 44px, safe-area insets respected, readable at 360x780.
 - Clean-room: no names, characters, art, music, logos, UI trade dress or themes from any commercial runner (no trains/subway, no inspector/guard/police + dog, no graffiti-tag theme, no hoverboards, no "keys").
 

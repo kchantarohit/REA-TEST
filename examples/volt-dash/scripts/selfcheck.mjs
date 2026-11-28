@@ -7,12 +7,16 @@
 //    drifting with time to react, rollers meet the hero exactly at their row, gaps are jumpable;
 //  - economy: costs/durations escalate, save validation and v1 -> v3 / v2 -> v3 migration;
 //  - v3: daily-word letter tokens never sit inside obstacles, Clank's chase state machine
-//    (stumble -> close -> caught, timeout fall-back), combo math, outfits, word, achievements.
+//    (stumble -> close -> caught, timeout fall-back), combo math, outfits, word, achievements;
+//  - v4: graphics tiers + auto-detect, v3 -> v4 save migration, and the shipped asset
+//    manifest (crew .glb structure and triangle budgets, ASSETS.md + in-app licence texts).
 import assert from 'node:assert/strict';
 import * as T from '../src/track.js';
 import * as C from '../src/catalog.js';
 import * as M from '../src/meta.js';
-import { SAVE_KEY, V2_KEY, defaults, migrateV1, openSave, sanitize } from '../src/save.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { SAVE_KEY, V2_KEY, V3_KEY, defaults, migrateV1, openSave, sanitize } from '../src/save.js';
+import { QUALITY_IDS, TIERS, detectQuality, normQuality, pixelRatio } from '../src/quality.js';
 import { CHASE, createChase } from '../src/chase.js';
 
 const SEEDS = 300;
@@ -253,7 +257,7 @@ assert.ok(minLetterGap >= T.LETTER_EVERY, `letter slots only ${minLetterGap.toFi
   const o = openSave(store);
   assert.equal(o.migrated, 'v2', 'v2 save wins over stale v1 keys');
   const d = o.data;
-  assert.equal(d.v, 3);
+  assert.equal(d.v, 4);
   for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone']) assert.equal(d[k], v2save[k], `v2 ${k} carries over`);
   assert.deepEqual(d.upgrades, v2save.upgrades);
   assert.deepEqual(d.items, { ...v2save.items, scooter: 0 });
@@ -271,7 +275,7 @@ assert.ok(minLetterGap >= T.LETTER_EVERY, `letter slots only ${minLetterGap.toFi
   // v1 straight to v3
   const v1only = openSave(mem({ 'voltdash.best': '900', 'voltdash.cells': '50' }));
   assert.equal(v1only.migrated, 'v1');
-  assert.equal(v1only.data.v, 3);
+  assert.equal(v1only.data.v, 4);
   assert.equal(v1only.data.best, 900);
   assert.equal(v1only.data.cells, 50);
   assert.deepEqual(v1only.data.chars, { rio: 1 });
@@ -389,9 +393,121 @@ assert.ok(minLetterGap >= T.LETTER_EVERY, `letter slots only ${minLetterGap.toFi
   assert.equal(new Set(C.ACHIEVEMENTS.map((a) => a.id)).size, C.ACHIEVEMENTS.length);
 }
 
+// ---------- v4: v3 -> v4 save migration (the old default "high" is re-detected) ----------
+{
+  const v3save = {
+    v: 3, best: 9100, cells: 31000, gems: 64, level: 9, xp: 120, tutorialDone: true, runs: 40,
+    settings: { sound: true, music: false, vibe: true, quality: 'high' },
+    items: { headstart: 1, revive: 2, booster: 0, scooter: 3, mystery: 1 },
+    upgrades: { magnet: 4, spring: 2, shield: 3, x2: 1, hyper: 5 },
+    chars: { rio: 3, mina: 2, esme: 1 }, selected: 'esme',
+    outfits: { rio: { own: [0, 2], sel: 2 }, esme: { own: [0, 1], sel: 1 } },
+    missions: { tier: 5, progress: [10, 20, 30], claimed: [true, false, true] },
+    word: { day: '2026-11-27', got: [true, true, true, false, false], claimed: false },
+    stats: { runs: 40, meters: 52000, bestCombo: 14 }, ach: ['first', 'onfire'],
+  };
+  const store = mem({ [V3_KEY]: JSON.stringify(v3save), [V2_KEY]: '{"best": 5}' });
+  const o = openSave(store);
+  assert.equal(o.migrated, 'v3', 'v3 save wins over an older v2 save');
+  const d = o.data;
+  assert.equal(d.v, 4);
+  for (const k of ['best', 'cells', 'gems', 'level', 'xp', 'tutorialDone', 'runs', 'selected']) assert.equal(d[k], v3save[k], `v3 ${k} carries over`);
+  assert.deepEqual(d.chars, v3save.chars);
+  assert.deepEqual(d.upgrades, v3save.upgrades);
+  assert.deepEqual(d.items, v3save.items);
+  assert.deepEqual(d.outfits.rio, v3save.outfits.rio);
+  assert.deepEqual(d.outfits.esme, v3save.outfits.esme);
+  assert.deepEqual(d.missions, v3save.missions);
+  assert.deepEqual(d.word, v3save.word);
+  assert.deepEqual(d.ach, v3save.ach);
+  assert.equal(d.stats.bestCombo, 14);
+  assert.equal(d.settings.music, false, 'v3 settings carry over');
+  assert.equal(d.settings.quality, '', 'v3 "high" was the default: v4 re-detects it');
+  assert.ok(store.m.has(SAVE_KEY) && store.m.has(V3_KEY), 'v4 written, v3 kept for older APKs');
+  assert.equal(openSave(store).migrated, '', 'v3 migration runs once');
+  assert.deepEqual(openSave(store).data, d, 'migrated v4 save round-trips');
+  const low = openSave(mem({ [V3_KEY]: JSON.stringify({ ...v3save, settings: { quality: 'low' } }) }));
+  assert.equal(low.data.settings.quality, 'low', 'an explicit v3 "low" is kept');
+  const v2low = openSave(mem({ [V2_KEY]: JSON.stringify({ best: 3, settings: { quality: 'high' } }) }));
+  assert.equal(v2low.migrated, 'v2');
+  assert.equal(v2low.data.settings.quality, '', 'v2 "high" is re-detected too');
+  assert.equal(openSave(mem({ [V3_KEY]: '{bad' })).data.best, 0, 'corrupt v3 starts fresh');
+  const r = openSave(mem({ [SAVE_KEY]: JSON.stringify({ ...v3save, v: 4, settings: { quality: 'medium' } }) }));
+  r.reset();
+  assert.equal(r.data.settings.quality, 'medium', 'progress reset keeps the graphics tier');
+}
+
+// ---------- v4: graphics tiers ----------
+{
+  assert.deepEqual([...QUALITY_IDS], ['low', 'medium', 'high']);
+  for (const q of QUALITY_IDS) assert.equal(normQuality(q), q);
+  for (const q of ['ultra', '', null, 3, 'HIGH']) assert.equal(normQuality(q), '', `${q} normalises to auto`);
+  assert.equal(sanitize({ settings: { quality: 'medium' } }).settings.quality, 'medium');
+  assert.equal(sanitize({ settings: { quality: 'ultra' } }).settings.quality, '');
+  assert.equal(defaults().settings.quality, '', 'fresh installs auto-detect');
+  assert.ok(!TIERS.low.post && !TIERS.low.ink && TIERS.low.fx < 0.5, 'Low: no post, no outlines, few particles');
+  assert.ok(!TIERS.medium.post && TIERS.medium.ink, 'Medium: outlines, no post');
+  assert.ok(TIERS.high.post && TIERS.high.ink && TIERS.high.fx === 1, 'High: everything');
+  assert.equal(pixelRatio('low', 3), 1);
+  assert.equal(pixelRatio('medium', 3), 1.5);
+  assert.equal(pixelRatio('high', 3), 2);
+  assert.equal(pixelRatio('high', 1), 1);
+  assert.equal(pixelRatio('', 2.75), 1.5, 'unknown tier caps like Medium');
+  const det = (o) => detectQuality(o);
+  assert.equal(det({ gpu: 'Mali-400 MP', cores: 4, memory: 1 }), 'low');
+  assert.equal(det({ gpu: 'Adreno (TM) 306', cores: 4 }), 'low');
+  assert.equal(det({ gpu: 'Google SwiftShader', cores: 8, memory: 8 }), 'low');
+  assert.equal(det({ gpu: 'Adreno (TM) 618', cores: 8, memory: 4 }), 'medium', 'mid-range Adreno 6xx');
+  assert.equal(det({ gpu: 'Mali-G52 MC2', cores: 8, memory: 4 }), 'medium');
+  assert.equal(det({ gpu: 'Adreno (TM) 740', cores: 8, memory: 8 }), 'high');
+  assert.equal(det({ gpu: 'Mali-G710', cores: 8, memory: 8 }), 'high');
+  assert.equal(det({ gpu: 'Adreno (TM) 740', cores: 8, memory: 2 }), 'low', 'tiny memory wins');
+  assert.equal(det({}), 'medium', 'unknown devices get Medium');
+  assert.equal(det({ gpu: 'Adreno (TM) 740', cores: 8, memory: 8, maxTexture: 2048 }), 'low');
+}
+
+// ---------- v4: shipped assets (crew .glb, credits, ASSETS.md) ----------
+let crewTris = [];
+{
+  const root = new URL('..', import.meta.url);
+  const glb = readFileSync(new URL('src/models/crew.glb', root));
+  assert.equal(glb.toString('ascii', 0, 4), 'glTF', 'crew.glb is a binary glTF');
+  assert.equal(glb.readUInt32LE(4), 2, 'glTF 2.0');
+  const jsonLen = glb.readUInt32LE(12);
+  assert.equal(glb.toString('ascii', 16, 20), 'JSON');
+  const gl = JSON.parse(glb.toString('utf8', 20, 20 + jsonLen));
+  const ids = C.CHARACTERS.map((c) => c.id);
+  assert.equal(gl.skins.length, ids.length, 'one skin per courier');
+  for (const id of ids) {
+    assert.ok(gl.nodes.some((n) => n.name === id), `${id} rig root`);
+    for (const b of ['hips', 'head', 'eyeL', 'eyeR', 'mouth', 'swing', 'bag', 'scarf', 'thighL', 'footR', 'handL']) {
+      assert.ok(gl.nodes.some((n) => n.name === `${id}_${b}`), `${id} has bone ${b}`);
+    }
+    const mesh = gl.meshes.find((m) => m.name === `${id}_body`);
+    assert.ok(mesh, `${id} mesh`);
+    const prim = mesh.primitives[0];
+    for (const a of ['POSITION', 'NORMAL', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0']) assert.ok(a in prim.attributes, `${id} has ${a}`);
+    const tris = gl.accessors[prim.indices].count / 3;
+    crewTris.push(tris);
+    assert.ok(tris >= 2000 && tris <= 5500, `${id}: ${tris} triangles (budget 2k-5.5k)`);
+  }
+  assert.ok(!gl.images && !gl.textures, 'no textures: colour comes from the palette');
+  assert.ok(glb.length < 2.5e6, `crew.glb ${(glb.length / 1e6).toFixed(2)} MB`);
+  const assets = readFileSync(new URL('ASSETS.md', root), 'utf8');
+  for (const s of ['Bricolage Grotesque', 'SIL Open Font License', 'three.js', 'MIT', 'art/build_models.py']) assert.ok(assets.includes(s), `ASSETS.md lists ${s}`);
+  const credits = readFileSync(new URL('src/credits.js', root), 'utf8');
+  for (const f of ['./fonts/OFL-bricolage-grotesque.txt', './licenses/three-LICENSE.txt']) {
+    assert.ok(credits.includes(f), `credits ship ${f}`);
+    assert.ok(existsSync(new URL(`src/${f.slice(2)}`, root)), `${f} exists`);
+  }
+  assert.match(readFileSync(new URL('src/licenses/three-LICENSE.txt', root), 'utf8'), /MIT License/);
+  assert.match(readFileSync(new URL('src/fonts/OFL-bricolage-grotesque.txt', root), 'utf8'), /SIL OPEN FONT LICENSE/i);
+}
+
 console.log(
   `selfcheck ok: ${rows} rows over ${SEEDS} seeds x ${STAGES} stages; every row passable at meet ` +
     `(max ${maxBlocked} blocked lanes, ${walls} full-width walls); ${laserChecks} laser timing samples; ` +
     `stage 2 after ${t.toFixed(0)} s; gap jump window ${window.toFixed(1)} m; economy + save/migration checks passed; ` +
-    `${letters} letter slots (none inside obstacles); chase, combo, word, outfit and achievement checks passed`,
+    `${letters} letter slots (none inside obstacles); chase, combo, word, outfit and achievement checks passed; ` +
+    `v4: v1/v2/v3 -> v4 migration, quality tiers + auto-detect, crew.glb (${crewTris.join('/')} tris) and licences checked`,
 );

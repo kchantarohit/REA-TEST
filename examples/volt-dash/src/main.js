@@ -1,7 +1,13 @@
 // Volt Dash entry: app state machine (menu / run / revive / results), player physics,
 // collisions, Clank's chase, combos, letters, the scooter, stage progression and the frame loop. Economy rules live in meta.js,
 // screens in ui.js, the save in save.js.
-import { PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import {
+  Color, DirectionalLight, HemisphereLight, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderTarget, WebGLRenderer,
+} from 'three';
+import { createFx } from './fx.js';
+import { createPost } from './post.js';
+import { TIERS, detectQuality, pixelRatio } from './quality.js';
+import { setOutlines } from './toon.js';
 import * as T from './track.js';
 import * as C from './catalog.js';
 import * as M from './meta.js';
@@ -10,7 +16,8 @@ import { createAudio } from './audio.js';
 import { createChase } from './chase.js';
 import { buildClank } from './vehicles.js';
 import { POWER_COLORS, createEntities } from './entities.js';
-import { createHero } from './hero.js';
+import { buildModel, createHero } from './hero.js';
+import { crewLoaded, loadCrew } from './crew.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { FOG_COLOR, createWorld } from './world.js';
@@ -48,7 +55,7 @@ const CAUSES = {
 const INTRO_CAM = 1.7; // run-start camera swing from Clank's side to the chase view
 const NEAR_MISS = 0.8; // seconds after leaving a lane that dodging its obstacle still counts
 
-function boot() {
+async function boot() {
   const params = new URLSearchParams(location.search);
   // Debug-only URL params (the APK loads index.html without a query string).
   const fixedSeed = params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
@@ -104,16 +111,117 @@ function boot() {
   } catch (err) {
     console.warn('WebGL init failed', err);
     ui.fatal('Volt Dash needs WebGL, which this device could not start. Try updating Android System WebView.');
+    hideBoot();
     window.__onBack = () => 'exit'; // never trap the Back button on the error screen
     return;
   }
   renderer.setClearColor(FOG_COLOR);
+  renderer.info.autoReset = false;
   document.getElementById('game').appendChild(renderer.domElement);
 
+  // The crew .glb is inlined; decoding takes a moment. If it fails the v3 primitive rig steps in.
+  await loadCrew().catch((err) => console.warn('crew models unavailable, using the primitive rig', err));
   const scene = new Scene();
   const camera = new PerspectiveCamera(MENU_FOV, 1, 0.1, 600);
+  try {
+    await document.fonts?.ready; // shop signs are painted with the bundled display face
+  } catch {
+    /* fonts API missing: canvas falls back to the system face */
+  }
   const world = createWorld(scene, renderer);
   const hero = createHero(scene);
+  const fx = createFx(scene);
+  const post = createPost(renderer, scene, camera);
+  // Graphics tier: chosen once by a quick device check, then the player's choice wins.
+  if (!S().settings.quality) {
+    const gl = renderer.getContext();
+    let gpu = '';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    } catch {
+      /* renderer string hidden: decide from the other hints */
+    }
+    S().settings.quality = detectQuality({
+      gpu, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    });
+    save.persist();
+  }
+  const tier = () => TIERS[S().settings.quality] || TIERS.medium;
+
+  // ---------- portraits rendered from the 3D models (avatar, crew strip, app icon) ----------
+  const portraitCache = new Map();
+  let kit = null;
+  function makePortraitKit() {
+    const sc = new Scene();
+    sc.add(new HemisphereLight('#d8ccff', '#3a1d4a', 1.6));
+    const keyL = new DirectionalLight('#ffe0c4', 2.4);
+    keyL.position.set(1.5, 2, 3);
+    const rimL = new DirectionalLight('#7ff6ff', 1.6);
+    rimL.position.set(-2, 1.5, -2);
+    sc.add(keyL, rimL);
+    const cam = new PerspectiveCamera(22, 1, 0.05, 20);
+    const rt = new WebGLRenderTarget(128, 128, { samples: 4 });
+    rt.texture.colorSpace = SRGBColorSpace;
+    const models = {};
+    const idle = { lean: 0, crashed: false, caught: false, eyesOpen: true, time: 1.2, running: false, speed: 0, vy: 0, grounded: true, rolling: false, ride: false, laneVel: 0 };
+    const prevClear = new Color();
+    const headPos = new Vector3();
+    return (id, outfit, size) => {
+      const m = models[id] || (models[id] = buildModel(id));
+      if (!m.bones) return '';
+      sc.add(m.group);
+      m.setOutfit(outfit);
+      m.group.rotation.y = Math.PI - 0.32; // three-quarter view
+      for (let i = 0; i < 40; i++) m.update(1 / 30, idle);
+      m.group.updateMatrixWorld(true);
+      m.bones.head.getWorldPosition(headPos);
+      // head bone sits at the jaw: aim a little above it so the face fills the circle
+      cam.position.set(headPos.x + 0.3, headPos.y + 0.16, headPos.z + 0.98);
+      cam.lookAt(headPos.x + 0.02, headPos.y + 0.06, headPos.z);
+      rt.setSize(size, size);
+      renderer.getClearColor(prevClear);
+      const prevAlpha = renderer.getClearAlpha();
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(sc, cam);
+      const px = new Uint8Array(size * size * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(prevClear, prevAlpha);
+      sc.remove(m.group);
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      const g = cv.getContext('2d');
+      const img = g.createImageData(size, size);
+      for (let y = 0; y < size; y++) img.data.set(px.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4); // flip Y
+      g.putImageData(img, 0, 0);
+      return cv.toDataURL('image/png');
+    };
+  }
+  /** Image URL of a courier's portrait in an outfit (cached), or '' while models are unavailable. */
+  function portraitURL(id, outfit, size = 128) {
+    if (!crewLoaded()) return '';
+    const key = `${id}|${outfit.name}|${size}`;
+    if (!portraitCache.has(key)) {
+      try {
+        kit ||= makePortraitKit();
+        portraitCache.set(key, kit(id, outfit, size));
+      } catch (err) {
+        console.warn('portrait failed', err);
+        portraitCache.set(key, '');
+      }
+    }
+    return portraitCache.get(key);
+  }
+  ui.setPortraits((id, outfit) => portraitURL(id, outfit));
+  /** Dust colour kicked up per stage theme. */
+  const DUST = ['#b9a8d8', '#e8b48a', '#ffffff', '#8a7474', '#8a7aff'];
+  const _v1 = new Vector3();
+  const _v2 = new Vector3();
+  let clankFade = 1;
+  let clankCovers = false;
   const entities = createEntities(scene);
   const chase = createChase();
   const clank = buildClank();
@@ -314,7 +422,7 @@ function boot() {
         break;
       }
       case 'quality':
-        S().settings.quality = arg === 'low' ? 'low' : 'high';
+        S().settings.quality = TIERS[arg] ? arg : 'medium';
         applySettings();
         audio.play('toggle');
         commit();
@@ -375,6 +483,19 @@ function boot() {
         refresh();
         break;
       }
+      case 'char-pick':
+        if (Number(arg) === view.charIndex) break;
+        view.charIndex = Math.max(0, Math.min(C.CHARACTERS.length - 1, Number(arg) || 0));
+        view.outfitPick = -1;
+        hero.setModel(C.CHARACTERS[view.charIndex].id, outfitOf(C.CHARACTERS[view.charIndex].id));
+        hero.pop();
+        audio.play('click');
+        refresh();
+        break;
+      case 'credits':
+        audio.play('click');
+        ui.openSheet('credits', S(), viewState());
+        break;
       case 'char-select':
         if (M.selectChar(S(), arg).ok) {
           audio.play('claim');
@@ -436,6 +557,10 @@ function boot() {
     audio.setSound(st.sound);
     audio.setMusic(st.music);
     world.setQuality(st.quality);
+    const t = tier();
+    fx.setQuality(t.fx);
+    setOutlines(t.ink);
+    post.enable(t.post);
     resize();
   }
 
@@ -483,6 +608,7 @@ function boot() {
     }
     chase.start();
     clankPos.x = 0;
+    fx.clear();
     G.doneAtStart = M.missions(s).map((m) => m.done);
     entities.reset(fixedSeed ?? (Math.random() * 2 ** 31) >>> 0, d0, G.tut ? T.START_S + 70 : T.START_S);
     entities.spawn(d0);
@@ -529,6 +655,7 @@ function boot() {
     world.setTheme(0, true);
     world.reset(0);
     chase.hide();
+    fx.clear();
     audio.song(0, 'menu');
     audio.unlock();
     ui.tutorial(0);
@@ -707,7 +834,7 @@ function boot() {
     P.rollT = 0;
     P.jumpBuf = 0;
     G.stats.jumps++;
-    hero.jump();
+    hero.jump(P.power.spring > 0 || P.scooter > 0);
     audio.play('jump');
     if (G.tut === 2) setTut(3);
   }
@@ -901,6 +1028,7 @@ function boot() {
 
   function collectCell() {
     G.cells++;
+    fx.burst(P.x, P.y + 0.9, -0.4, '#ffd84a', 4);
     G.score += 5 * G.mult * x2() * G.comboM;
     G.streak = G.time - G.lastCell < 0.45 ? G.streak + 1 : 0;
     G.lastCell = G.time;
@@ -936,6 +1064,7 @@ function boot() {
       const p = powers[i];
       if (!near(p.s, T.laneX(p.lane), p.y, 1.0, 1.1, 1.3)) continue;
       givePower(p.kind);
+      fx.burst(P.x, P.y + 0.9, -0.4, POWER_COLORS[p.kind], 14);
       entities.removePower(i);
     }
     const gems = entities.gems;
@@ -944,6 +1073,7 @@ function boot() {
       if (!near(g.s, T.laneX(g.lane), g.y, 1.0, 1.1, 1.3)) continue;
       G.gems++;
       entities.removeGem(i);
+      fx.burst(P.x, P.y + 0.9, -0.4, '#ff5fc8', 10);
       audio.play('gem');
       vibrate(20);
     }
@@ -952,6 +1082,7 @@ function boot() {
       const l = letters[i];
       if (!near(l.s, T.laneX(l.lane), l.y, 1.0, 1.15, 1.4)) continue;
       entities.removeLetter(i);
+      fx.burst(P.x, P.y + 1, -0.4, '#fff1dc', 12);
       const idx = M.collectLetter(S(), today());
       if (idx < 0) continue;
       save.persist(); // letters persist across runs today, even if this run ends badly
@@ -992,7 +1123,12 @@ function boot() {
       P.y += P.vy * h;
       P.floor = floorAt(laneOf(P.x), d, P.y);
       if (P.y <= P.floor) {
-        if (!P.grounded) hero.land(Math.min(1, -P.vy / 22));
+        if (!P.grounded) {
+          const k = Math.min(1, -P.vy / 22);
+          hero.land(k);
+          camFx.dipV -= k * 2.6;
+          fx.land(P.x, P.floor, k, DUST[T.themeOf(G.stage)]);
+        }
         P.y = P.floor;
         P.vy = 0;
         P.grounded = true;
@@ -1054,6 +1190,8 @@ function boot() {
   const introPos = new Vector3();
   const introLook = new Vector3();
   let runFov = 70;
+  /** Camera juice: landing dip (spring), FOV kick on boosts, roll on lane changes. */
+  const camFx = { dip: 0, dipV: 0, fovK: 0, roll: 0 };
 
   /** Vertical FOV that keeps ~50 degrees horizontally, so all three lanes fit in portrait. */
   const fitFov = (aspect) => {
@@ -1077,10 +1215,11 @@ function boot() {
     } else {
       const floor = Math.max(0, P.floor);
       const lift = floor * 0.75 + Math.max(0, P.y - floor) * 0.2;
-      // While Clank is close the camera backs up and rises so his roof stays below the action.
+      // While Clank is close the camera climbs and backs off and looks down more steeply, so
+      // his roof and steam sit below the runner on screen (plus he fades if he still overlaps).
       const dg = chase.mode === 'intro' ? 1 : chase.danger();
-      tgtPos.set(P.x * 0.4, 4.6 + lift + dg * 1.6, 5.6 + dg * 1.0);
-      tgtLook.set(P.x * 0.5, 0.3 + lift * 0.8, -14);
+      tgtPos.set(P.x * 0.4, 4.35 + lift + dg * 2.7, 5.25 + dg * 1.6); // v4: a touch closer so the couriers read
+      tgtLook.set(P.x * 0.5, 0.3 + lift * 0.8, -14 + dg * 5);
       if (G.introT > 0) {
         // Run start: begin beside the courier with Clank looming behind, then swing to the chase view.
         const u = G.introT / INTRO_CAM;
@@ -1092,12 +1231,19 @@ function boot() {
     const k = 1 - Math.exp(-dt * (menu ? 3 : G.mode === 'dying' ? 4 : 6));
     camPos.lerp(tgtPos, k);
     camLook.lerp(tgtLook, k);
-    const fov = menu ? MENU_FOV : runFov;
+    // FOV widens with speed and kicks out during Hyper Dash / Head Start
+    const boost = G.mode === 'playing' ? (isHyper() ? 1 : 0) : 0;
+    camFx.fovK += (boost - camFx.fovK) * (1 - Math.exp(-dt * (boost ? 5 : 2.5)));
+    const speedK = G.mode === 'playing' ? Math.min(1, G.speed / 46) : 0;
+    const fov = menu ? MENU_FOV : runFov + speedK * 4 + camFx.fovK * 11;
     if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov += (fov - camera.fov) * k;
+      camera.fov += (fov - camera.fov) * Math.max(k, 1 - Math.exp(-dt * 6));
       camera.updateProjectionMatrix();
     }
+    camFx.dipV += (-90 * camFx.dip - 12 * camFx.dipV) * dt;
+    camFx.dip += camFx.dipV * dt;
     camera.position.copy(camPos);
+    camera.position.y += camFx.dip * 0.5;
     if (G.shake > 0) {
       G.shake = Math.max(0, G.shake - dt * 1.6);
       const a = G.shake * 0.35;
@@ -1105,6 +1251,9 @@ function boot() {
       camera.position.y += (Math.random() - 0.5) * a;
     }
     camera.lookAt(camLook);
+    const rollTo = G.mode === 'playing' ? -P.laneVel * 0.0035 : 0;
+    camFx.roll += (rollTo - camFx.roll) * (1 - Math.exp(-dt * 10));
+    camera.rotateZ(camFx.roll);
   }
 
   // ---------- frame ----------
@@ -1216,17 +1365,40 @@ function boot() {
     });
     hero.update(dt, heroFrame);
     // Clank trails the courier's lane lazily and rides on the road whatever the courier stands on.
-    const showClank = !menu && chase.gap < 14;
+    const showClank = !menu && (chase.gap < 7.5 || chase.mode === 'caught');
     clank.group.visible = showClank;
     if (showClank) {
       clankPos.x += (P.x - clankPos.x) * (1 - Math.exp(-dt * (chase.mode === 'caught' ? 8 : 2.2)));
       clank.group.position.set(clankPos.x, 0, chase.gap);
       clank.update(dt, { time: G.time, speed: G.mode === 'playing' ? G.speed : 4, danger: chase.danger(), lunge: chase.mode === 'caught', lowFx: S().settings.quality === 'low' });
+      if (chase.danger() > 0 || chase.mode === 'intro') fx.brushSparks(dt, clank.brushPos(0, _v1), clank.brushPos(1, _v2), chase.danger());
     }
+    // Clank must never hide the runner: if his roof would sit over the runner's feet on
+    // screen (chase view only), he turns see-through until he drops back.
+    let fadeTo = 1;
+    if (showClank && G.mode === 'playing' && G.introT <= 0) {
+      camera.updateMatrixWorld();
+      const feet = _v1.set(P.x, P.y, 0).project(camera).y;
+      const roof = _v2.set(clankPos.x, 1.75 * 0.62, chase.gap - 0.6).project(camera).y;
+      fadeTo = roof > feet - 0.06 ? 0.38 : 1;
+    }
+    clankCovers = fadeTo < 1;
+    clankFade += (fadeTo - clankFade) * (1 - Math.exp(-dt * 8));
+    clank.setFade(clankFade);
+    // particles: running dust, rain splashes, steam vents
+    if (G.mode === 'playing' && P.grounded && P.rollT <= 0 && !isHyper()) fx.dust(dt, P.x, Math.max(0, P.floor), G.speed * (P.scooter > 0 ? 0.12 : 0.25), DUST[T.themeOf(G.stage)]);
+    if (world.raining && !menu) fx.rain(dt, camera.position.x);
+    if (world.theme === 0) fx.steam(dt, world.vents, G.d);
+    fx.update(dt, G.mode === 'playing' ? G.speed * (isHyper() ? HYPER_MUL : 1) : 0);
     updateCamera(dt);
   }
 
-  const render = () => renderer.render(scene, camera);
+  const render = () => {
+    if (post.on) {
+      post.setGrade(world.grade);
+      post.render();
+    } else renderer.render(scene, camera);
+  };
   let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
@@ -1234,13 +1406,16 @@ function boot() {
     last = now;
     if (G.mode === 'paused' || dt <= 0) return; // the canvas keeps showing the last frame
     update(dt);
+    renderer.info.reset(); // count every pass of the frame (scene + post), not just the last
     render();
   }
 
   function resize() {
-    const ratio = S().settings.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = pixelRatio(S().settings.quality, window.devicePixelRatio);
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight);
+    post.setSize(window.innerWidth, window.innerHeight, ratio);
+    fx.setScale((window.innerHeight * ratio) / (2 * Math.tan((70 * Math.PI) / 360)));
     camera.aspect = window.innerWidth / window.innerHeight;
     runFov = fitFov(camera.aspect);
     camera.updateProjectionMatrix();
@@ -1267,7 +1442,9 @@ function boot() {
   /** Back button: close sheet -> pause -> leave run/results -> home tab -> exit. */
   window.__onBack = () => {
     if (ui.sheet) {
+      const fromCredits = ui.sheet === 'credits';
       ui.closeSheet();
+      if (fromCredits) ui.openSheet('settings', S(), viewState()); // Credits -> Settings -> closed
       refresh();
       return 'closed';
     }
@@ -1296,7 +1473,8 @@ function boot() {
   };
   window.__voltState = () => ({
     mode: G.mode, lane: P.lane, d: G.d, score: Math.floor(G.score), cells: G.cells, gems: G.gems, stage: G.stage,
-    hyper: isHyper(), tab: ui.tab, sheet: ui.sheet, tut: G.tut,
+    hyper: isHyper(), tab: ui.tab, sheet: ui.sheet, tut: G.tut, y: Math.round(P.y * 100) / 100, grounded: P.grounded, rolling: P.rollT > 0,
+    quality: S().settings.quality, clankFade: Math.round(clankFade * 100) / 100, clankCovers, clankShown: clank.group.visible,
     chase: chase.mode, gap: Math.round(chase.gap * 10) / 10, combo: G.combo.n, scooter: P.scooter, cause: G.cause,
     ahead: entities.obstacles.map((o) => ({ k: o.kind, a: Math.round(o.s - G.d), l: o.lane })),
     letters: entities.letters.map((l) => ({ ch: l.ch, a: Math.round(l.s - G.d), l: l.lane })),
@@ -1308,18 +1486,32 @@ function boot() {
       trick: (n = 1) => {
         for (let i = 0; i < n; i++) trick('jump');
       },
+      /** Draw calls / triangles of the last frame (for the perf log). */
+      info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
     };
   }
   window.__voltSave = () => JSON.parse(JSON.stringify(S()));
+  if (debug) window.__voltPortrait = (id, size = 512) => portraitURL(id, C.charById(id).outfits[0], size); // app icon renderer
 
   applySettings();
   world.setTheme(0, true);
   world.reset(0);
   audio.song(0, 'menu');
-  if (save.migrated) ui.toast({ ic: 'check', tone: 'good', title: 'Welcome to Volt Dash 3.0', sub: save.migrated === 'v2' ? 'Your crew, Sparks and upgrades came with you.' : 'Your best score and Sparks came with you.' });
+  if (save.migrated) ui.toast({ ic: 'check', tone: 'good', title: 'Welcome to Volt Dash 4.0', sub: save.migrated === 'v1' ? 'Your best score and Sparks came with you.' : 'Your crew, Sparks and upgrades came with you.' });
   ui.show('menu');
   setTab('home');
+  hideBoot();
   requestAnimationFrame(frame);
 }
 
-boot();
+/** Fade out the boot splash (models decoded, or startup failed and the error shows). */
+function hideBoot() {
+  document.getElementById('boot')?.classList.add('gone');
+}
+
+boot().catch((err) => {
+  console.error(err);
+  document.getElementById('fatal-msg').textContent = 'Volt Dash could not start. Try restarting the app.';
+  document.getElementById('fatal').hidden = false;
+  hideBoot();
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build Volt Dash end to end: web bundle -> single offline index.html -> signed APK.
-# Output: out/volt-dash-v3.apk. Needs node/npm, a JDK, and Android build tools on PATH
+# Output: out/volt-dash-v4.apk. Needs node/npm, a JDK, and Android build tools on PATH
 # (aapt v1, dalvik-exchange, zipalign, apksigner, keytool).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
 BUILD=build
 OUT=out
-APK="$OUT/volt-dash-v3.apk" # v1/v2 stay at out/volt-dash.apk and out/volt-dash-v2.apk; same package + key, so v3 installs as an update
+APK="$OUT/volt-dash-v4.apk" # v1-v3 APKs stay untouched in out/; same package + key, so v4 installs as an update
 KEYSTORE=android/debug.keystore
 KS_PASS=android # debug-only key, safe to commit
 
@@ -17,16 +17,24 @@ step() { printf '\n==> %s\n' "$*"; }
 step "npm install (local, pinned)"
 npm install --no-audit --no-fund --loglevel=error
 
-step "esbuild bundle (single IIFE)"
+# The crew models are authored in Blender from code (art/build_models.py). The .glb is
+# committed; rebuild it only when asked (REBUILD_MODELS=1) or when it is missing.
+if [ "${REBUILD_MODELS:-0}" = 1 ] || [ ! -f src/models/crew.glb ]; then
+  step "blender: model, rig and skin the crew -> src/models/crew.glb"
+  command -v blender >/dev/null || { echo "blender is required to rebuild src/models/crew.glb" >&2; exit 1; }
+  blender -b --factory-startup -P art/build_models.py -- src/models/crew.glb | grep -E 'verts|wrote'
+fi
+
+step "esbuild bundle (single IIFE, crew .glb inlined as base64)"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/classes" "$OUT" android/assets
 ./node_modules/.bin/esbuild src/main.js --bundle --format=iife --minify --target=es2020 \
-  --outfile="$BUILD/game.js" --log-level=warning
+  --loader:.glb=base64 --loader:.txt=text --outfile="$BUILD/game.js" --log-level=warning
 
 step "inline into android/assets/index.html"
 node scripts/inline.mjs src/index.html "$BUILD/game.js" android/assets/index.html
 
-step "self-check (track rules, stages, economy, letters, chase, combo, save migration)"
+step "self-check (track rules, stages, economy, letters, chase, combo, save migration, quality tiers, assets)"
 node scripts/selfcheck.mjs
 
 if [ ! -f android/res/mipmap-xxxhdpi/ic_launcher.png ]; then

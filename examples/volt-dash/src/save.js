@@ -1,15 +1,19 @@
 // One versioned save object in localStorage. Everything read back is validated, so a
 // corrupt or hand-edited save degrades to defaults instead of breaking the game.
 // v1 kept separate keys (voltdash.best / voltdash.cells / voltdash.muted); v2 kept one
-// object under voltdash.save.v2 with robot character ids. Both migrate once into v3 and
-// are left in place (an older APK reinstalled still finds its own save).
+// object under voltdash.save.v2 with robot character ids; v3 used voltdash.save.v3. Each
+// migrates once into v4 and is left in place (an older APK reinstalled still finds its own
+// save). v4 only adds the three graphics tiers: a v2/v3 "high" was the old default, not a
+// choice, so it is re-detected for the new heavier High; an explicit "low" is kept.
+import { normQuality } from './quality.js';
 import {
   ACHIEVEMENTS, CHARACTERS, CHAR_MAP, ITEMS, MAX_CHAR_LEVEL, MAX_TIER, MAX_UPGRADE, OUTFIT_PRICE, STARTER, STAT_KEYS, UPGRADES,
 } from './catalog.js';
 
-export const SAVE_KEY = 'voltdash.save.v3';
+export const SAVE_KEY = 'voltdash.save.v4';
+export const V3_KEY = 'voltdash.save.v3';
 export const V2_KEY = 'voltdash.save.v2';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const V1 = { best: 'voltdash.best', cells: 'voltdash.cells', muted: 'voltdash.muted' };
 
 /** @typedef {ReturnType<typeof defaults>} Save */
@@ -21,7 +25,8 @@ export function defaults() {
     gems: 0,
     level: 1,
     xp: 0,
-    settings: { sound: true, music: true, vibe: true, quality: 'high' },
+    /** quality: 'low' | 'medium' | 'high', or '' until the first boot auto-detects it */
+    settings: { sound: true, music: true, vibe: true, quality: '' },
     upgrades: Object.fromEntries(Object.keys(UPGRADES).map((k) => [k, 1])),
     items: Object.fromEntries(Object.keys(ITEMS).map((k) => [k, 0])),
     /** character id -> level (owned when present) */
@@ -50,7 +55,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** v2 robot ids become courier ids; v3 ids pass through. */
 const mapId = (id) => (typeof id === 'string' ? CHAR_MAP[id] || id : '');
 
-/** Coerce anything (a v2 or v3 object) into a valid v3 Save. */
+/** Coerce anything (a v2, v3 or v4 object) into a valid v4 Save. */
 export function sanitize(raw) {
   const r = obj(raw);
   const d = defaults();
@@ -66,7 +71,7 @@ export function sanitize(raw) {
       sound: bool(st.sound, true),
       music: bool(st.music, true),
       vibe: bool(st.vibe, true),
-      quality: st.quality === 'low' ? 'low' : 'high',
+      quality: normQuality(st.quality),
     },
     tutorialDone: bool(r.tutorialDone, false),
     runs: int(r.runs, 0, BIG, 0),
@@ -122,7 +127,7 @@ export function sanitize(raw) {
   return s;
 }
 
-/** Build a v3 save from v1's separate keys, or null when there is no v1 data. */
+/** Build a v4 save from v1's separate keys, or null when there is no v1 data. */
 export function migrateV1(getItem) {
   const read = (k) => {
     try {
@@ -144,9 +149,15 @@ export function migrateV1(getItem) {
   return sanitize(s);
 }
 
+/** v2/v3 -> v4: their "high" was the default for everyone, so let v4 auto-detect instead. */
+export function migrateLegacy(save) {
+  if (save.settings.quality === 'high') save.settings.quality = '';
+  return save;
+}
+
 /**
  * @param {Pick<Storage, 'getItem'|'setItem'>|null} storage
- * @returns {{data: Save, migrated: ''|'v1'|'v2', persist: () => boolean, reset: () => void}}
+ * @returns {{data: Save, migrated: ''|'v1'|'v2'|'v3', persist: () => boolean, reset: () => void}}
  */
 export function openSave(storage) {
   const get = (k) => {
@@ -165,15 +176,22 @@ export function openSave(storage) {
   };
   /** @type {Save|null} */
   let data = null;
-  /** @type {''|'v1'|'v2'} */
+  /** @type {''|'v1'|'v2'|'v3'} */
   let migrated = '';
-  const raw3 = get(SAVE_KEY);
-  if (raw3 != null) data = parse(raw3) || defaults();
-  else {
-    const raw2 = get(V2_KEY);
-    const v2 = raw2 != null ? parse(raw2) : null;
+  const raw4 = get(SAVE_KEY);
+  const raw3 = raw4 == null ? get(V3_KEY) : null;
+  const raw2 = raw4 == null && raw3 == null ? get(V2_KEY) : null;
+  const v3 = raw3 != null ? parse(raw3) : null;
+  const v2 = raw2 != null ? parse(raw2) : null;
+  if (raw4 != null) data = parse(raw4) || defaults();
+  else if (v3) {
+    data = migrateLegacy(v3);
+    migrated = 'v3';
+  } else if (raw3 != null) {
+    data = defaults(); // a corrupt v3 save: start fresh but leave it (and any v2) untouched
+  } else {
     if (v2) {
-      data = v2;
+      data = migrateLegacy(v2);
       migrated = 'v2';
     } else {
       const v1 = migrateV1(get);
@@ -195,7 +213,9 @@ export function openSave(storage) {
       }
     },
     reset() {
+      const q = api.data.settings.quality; // a device property, not progress
       api.data = defaults();
+      api.data.settings.quality = q;
       api.data.tutorialDone = true;
       api.persist();
     },
