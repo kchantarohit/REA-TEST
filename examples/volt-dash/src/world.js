@@ -874,6 +874,8 @@ export function createWorld(scene, renderer) {
   let from = toState(THEMES[0]);
   let to = toState(THEMES[0]);
   let blend = 1;
+  let rainBoost = 0; // v5: Slick Street rain on top of the theme
+  let rainCur = 0;
   let style = 0;
   let prevStyle = 0;
   let swapT = SWAP_TIME;
@@ -911,6 +913,7 @@ export function createWorld(scene, renderer) {
     const k = blend * blend * (3 - 2 * blend);
     for (const key of COLOR_KEYS) cur[key].copy(from[key]).lerp(to[key], k);
     for (const key of NUM_KEYS) cur[key] = from[key] + (to[key] - from[key]) * k;
+    cur.rain = Math.max(cur.rain, rainCur);
     const u = skyMat.uniforms;
     u.top.value.copy(cur.top);
     u.mid.value.copy(cur.mid);
@@ -1042,6 +1045,9 @@ export function createWorld(scene, renderer) {
       if (blend < 1) {
         blend = Math.min(1, blend + dt / SWAP_TIME);
         apply();
+      } else if (Math.abs(rainCur - rainBoost) > 0.001) {
+        rainCur += Math.sign(rainBoost - rainCur) * Math.min(dt * 1.5, Math.abs(rainBoost - rainCur));
+        apply();
       }
       if (swapT < SWAP_TIME) swapT = Math.min(SWAP_TIME, swapT + dt);
       roadTex.offset.y = (d / 16) % 1;
@@ -1141,6 +1147,10 @@ export function createWorld(scene, renderer) {
     /** Is it raining (for splash particles)? */
     get raining() {
       return cur.rain > 0.5;
+    },
+    /** v5 Slick Street: bring rain into any stage for a while (eases in); 0 hands back to the theme. */
+    setRain(k) {
+      rainBoost = k;
     },
   };
 }

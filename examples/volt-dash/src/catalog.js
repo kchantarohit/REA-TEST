@@ -16,7 +16,7 @@ export const UPGRADES = {
   x2: { name: '2x Score', desc: 'Every point counts twice.', color: '#ffb02e', dur: [8, 10, 12, 14, 17, 20] },
   hyper: { name: 'Hyper Dash', desc: 'Unstoppable sprint that hoovers up Sparks.', color: '#b36bff', dur: [3, 3.6, 4.2, 4.8, 5.4, 6] },
 };
-export const UPGRADE_COST = [200, 450, 900, 1600, 2600]; // index = current level - 1 (v4: 250..5000)
+export const UPGRADE_COST = [300, 650, 1250, 2000, 2800]; // index = current level - 1 (v4: 250..5000; tuned with scripts/sim.mjs)
 export const upgradeCost = (level) => (level >= MAX_UPGRADE ? null : UPGRADE_COST[level - 1]);
 
 /** Consumables bought in the shop and toggled in the pre-run loadout. */
@@ -71,7 +71,7 @@ export const CHARACTERS = [
   {
     id: 'mina', name: 'Mina Park', role: 'Route planner', color: '#ffc46b', perkKind: 'magnet',
     bio: 'Hears a Spark drop from three blocks away.',
-    unlock: { cells: 1200 }, perk: (l) => 10 + 10 * l, perkText: (l) => `Magnet lasts +${10 + 10 * l}% longer`,
+    unlock: { cells: 1500 }, perk: (l) => 10 + 10 * l, perkText: (l) => `Magnet lasts +${10 + 10 * l}% longer`,
     look: { build: 'slim', skin: '#f1c9a5', hair: '#16121c', hairStyle: 'bob', acc: 'bigphones', bag: 'none', sex: 'f' },
     outfits: [
       { name: 'Raincoat', top: '#ffc23d', top2: '#2a1540', legs: '#26304d', shoes: '#ff4f7b', acc: '#ff4f7b' },
@@ -82,7 +82,7 @@ export const CHARACTERS = [
   {
     id: 'tomas', name: 'Tomas Okafor', role: 'Heavy-parcel specialist', color: '#ff9a3c', perkKind: 'shield',
     bio: 'Built like a delivery van. Gentle like a cat.',
-    unlock: { cells: 4500 }, perk: (l) => 10 + 10 * l,
+    unlock: { cells: 7000 }, perk: (l) => 10 + 10 * l,
     perkText: (l) => `Shield lasts +${10 + 10 * l}% longer${l >= 5 ? ', blocks 2 hits' : ''}`,
     look: { build: 'broad', skin: '#4a2c1d', hair: '#120c0a', hairStyle: 'shaved', beard: true, acc: 'beanie', bag: 'backpack', sex: 'm' },
     outfits: [
@@ -94,7 +94,7 @@ export const CHARACTERS = [
   {
     id: 'esme', name: 'Esme Duarte', role: 'Rooftop shortcut queen', color: '#ff4f7b', perkKind: 'x2',
     bio: 'Turns every shortcut into a show.',
-    unlock: { gems: 20 }, perk: (l) => 10 + 10 * l, perkText: (l) => `2x Score lasts +${10 + 10 * l}% longer`,
+    unlock: { gems: 30 }, perk: (l) => 10 + 10 * l, perkText: (l) => `2x Score lasts +${10 + 10 * l}% longer`,
     look: { build: 'slim', skin: '#c68e62', hair: '#b4321c', hairStyle: 'puff', acc: 'scarf', bag: 'hip', sex: 'f' },
     outfits: [
       { name: 'Hot Sauce', top: '#ff4f7b', top2: '#ffc46b', legs: '#1f1a33', shoes: '#ffffff', acc: '#ffc46b' },
@@ -105,7 +105,7 @@ export const CHARACTERS = [
   {
     id: 'noor', name: 'Noor Haddad', role: 'Parkour courier', color: '#b58cff', perkKind: 'jump',
     bio: 'Takes the stairs. All of them. At once.',
-    unlock: { cells: 3500, level: 3 }, perk: (l) => 6 + 4 * l, perkText: (l) => `Jumps ${6 + 4 * l}% higher and floatier`,
+    unlock: { cells: 6000, level: 4 }, perk: (l) => 6 + 4 * l, perkText: (l) => `Jumps ${6 + 4 * l}% higher and floatier`,
     look: { build: 'slim', skin: '#d9a77c', hair: '#2a1a12', hairStyle: 'wrap', acc: 'none', bag: 'sling', sex: 'f' },
     outfits: [
       { name: 'Lavender', top: '#f2efe8', top2: '#b58cff', legs: '#2d2342', shoes: '#b58cff', acc: '#b58cff' },
@@ -116,7 +116,7 @@ export const CHARACTERS = [
   {
     id: 'oskar', name: 'Oskar Lind', role: 'Retired postman, unretired', color: '#7fe0b8', perkKind: 'gems',
     bio: 'Forty years on the same route. Knows where the Gems hide.',
-    unlock: { gems: 35, level: 5 }, perk: (l) => 0.5 + 0.5 * l, perkText: (l) => `${0.5 + 0.5 * l}% of Sparks turn into Gems`,
+    unlock: { gems: 45, level: 6 }, perk: (l) => 0.5 + 0.5 * l, perkText: (l) => `${0.5 + 0.5 * l}% of Sparks turn into Gems`,
     look: { build: 'lean', skin: '#f0c8b0', hair: '#d8d4cc', hairStyle: 'short', beard: true, acc: 'flatcap', glasses: true, bag: 'satchel', sex: 'm' },
     outfits: [
       { name: 'Postal Blue', top: '#3b5ba8', top2: '#ff4f7b', legs: '#2c2c3c', shoes: '#5a3a26', acc: '#7a5a3a' },
@@ -142,7 +142,8 @@ export const RIVAL = {
   look: { build: 'lean', skin: '#a8764f', hair: '#140d12', hairStyle: 'shaved', acc: 'scarf', glasses: true, bag: 'sling', sex: 'm' },
   outfits: [{ name: 'Crosstown', top: '#1b1824', top2: '#c8ff4a', legs: '#2a2638', shoes: '#c8ff4a', acc: '#c8ff4a' }],
 };
-export const RIVAL_GEMS = 3;
+export const RIVAL_GEMS = 1;
+export const RIVAL_SPARKS = 150;
 /** v2 robot id -> v3 courier id, so owned/upgraded characters carry over. */
 export const CHAR_MAP = { volt: 'rio', bit: 'mina', moss: 'tomas', ember: 'esme', nimbus: 'noor', orbit: 'oskar' };
 export const OUTFIT_PRICE = [0, 8, 15]; // Gems per outfit index
@@ -257,7 +258,7 @@ export const WORDS = [
   'ROUTE', 'SPARK', 'BLOCK', 'DUSKY', 'STORM', 'FROST', 'LIGHT', 'SPEED', 'DRIFT', 'STAMP', 'CREWS', 'VOLTS', 'LANES',
   'ALLEY', 'PLAZA', 'RIDER', 'SWIFT', 'CARGO', 'BRAVE', 'QUICK', 'NIGHT', 'PULSE', 'HONKS', 'BOOST', 'TRAIL',
 ];
-export const WORD_GEMS = 5;
+export const WORD_GEMS = 3; // v5: 5 -> 3, the word hunt was most of a casual player's Gems
 /** The 5-letter word for a local day key; every player gets the same word that day. */
 export function wordOfDay(day) {
   let h = 2166136261;
@@ -290,7 +291,9 @@ export const ACHIEVEMENTS = [
 /** 30 tiers earned with XP from runs, jobs and weekly challenges. All rewards are free. */
 export const PASS_TIERS = 30;
 /** XP to go from tier t-1 to tier t. */
-export const passXp = (t) => 260 + 24 * (t - 1);
+export const passXp = (t) => 500 + 40 * (t - 1);
+/** Route Pass XP for one run: rewards how you ran (near-misses, Clank escapes, set pieces), not just grinding Sparks. */
+export const passRunXp = (s) => 50 + Math.floor((s.meters || 0) / 40) + 6 * (s.near || 0) + 25 * (s.shook || 0) + 40 * (s.pieces || 0);
 /**
  * Reward on reaching each tier (index 0 = tier 1). Kinds: cells, gems, item, skin (scooter
  * skin index), outfit [courier id, outfit index], char (a courier joins the crew).

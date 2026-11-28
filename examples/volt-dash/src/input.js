@@ -1,9 +1,11 @@
-// Swipe + keyboard input. Swipes are decided on touchmove once the finger passes
-// SWIPE_PX, so the action fires mid-gesture instead of on release.
+// Swipe + keyboard input. Swipes are decided on touchmove once the finger passes the swipe
+// distance (the Feel panel can change it), so the action fires mid-gesture instead of on
+// release. v5: after a swipe fires, the same finger can fire a second one by travelling the
+// distance again (a fast double lane change), and a quick short flick still counts on release.
 
 /** @typedef {'left'|'right'|'up'|'down'|'pause'|'confirm'} Action */
 
-const SWIPE_PX = 30;
+const SWIPE_PX = 22;
 /** @type {Record<string, Action>} */
 const KEYS = {
   ArrowLeft: 'left',
@@ -23,12 +25,15 @@ const KEYS = {
 /**
  * @param {HTMLElement} surface element that receives swipes (the game canvas)
  * @param {(a: Action) => void} onAction
+ * @param {() => number} [threshold] swipe distance in CSS px
  */
-export function createInput(surface, onAction) {
+export function createInput(surface, onAction, threshold = () => SWIPE_PX) {
   let id = null;
   let sx = 0;
   let sy = 0;
-  let fired = false;
+  let t0 = 0;
+  let fired = 0;
+  const dirOf = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
   const find = (list) => {
     for (const t of list) if (t.identifier === id) return t;
     return null;
@@ -42,7 +47,8 @@ export function createInput(surface, onAction) {
       id = t.identifier;
       sx = t.clientX;
       sy = t.clientY;
-      fired = false;
+      t0 = e.timeStamp;
+      fired = 0;
     },
     { passive: false },
   );
@@ -51,17 +57,27 @@ export function createInput(surface, onAction) {
     (e) => {
       e.preventDefault();
       const t = find(e.changedTouches);
-      if (!t || fired) return;
+      if (!t || fired >= 2) return;
       const dx = t.clientX - sx;
       const dy = t.clientY - sy;
-      if (Math.abs(dx) < SWIPE_PX && Math.abs(dy) < SWIPE_PX) return;
-      fired = true; // one action per touch
-      onAction(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+      // the second swipe of one gesture needs a little more travel, so a wobble never double-fires
+      const px = threshold() * (fired ? 1.4 : 1);
+      if (Math.abs(dx) < px && Math.abs(dy) < px) return;
+      fired++;
+      sx = t.clientX; // re-arm from here
+      sy = t.clientY;
+      onAction(dirOf(dx, dy));
     },
     { passive: false },
   );
   const end = (e) => {
-    if (find(e.changedTouches)) id = null;
+    const t = find(e.changedTouches);
+    if (!t) return;
+    // a short, fast flick that ended before reaching the distance still counts
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+    if (!fired && e.type === 'touchend' && e.timeStamp - t0 < 220 && Math.max(Math.abs(dx), Math.abs(dy)) >= threshold() * 0.55) onAction(dirOf(dx, dy));
+    id = null;
   };
   surface.addEventListener('touchend', end);
   surface.addEventListener('touchcancel', end);

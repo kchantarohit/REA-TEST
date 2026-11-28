@@ -20,13 +20,14 @@ Volt Dash is an original 3-lane endless runner. Success is "one more run": a run
 
 ## Positioning
 
-A street-level city adventure starring a crew of six human runners, chased by Clank, a runaway street-sweeper mech. Generic genre mechanics only; every character, the chaser, the icons, the audio and the stages are original.
+A street-level city adventure starring a crew of human runners (six at launch, a seventh from the v5 Route Pass), chased by Clank, a runaway street-sweeper mech. Generic genre mechanics only; every character, the chaser, the icons, the audio and the stages are original.
 
 ## Operating Context
 
 - Fully offline: no network, no fonts or assets fetched at runtime; everything ships inside one index.html.
 - Android hardware Back is routed through `window.__onBack` (sheet, pause, results, tab, exit).
-- Saves live in localStorage and must migrate v1 -> v2 -> v3 -> v4 without losing currencies, upgrades, items, owned characters, outfits, missions or best score.
+- Saves live in localStorage and must migrate v1 -> v2 -> v3 -> v4 -> v5 without losing currencies, upgrades, items, owned characters, outfits, missions or best score. The v5 Feel tuning values live in their own key and never touch progress.
+- v5 priority (from the player who found v4 "quietly not interesting"): fun and game feel over more menus. Every change must make the moment-to-moment run more exciting, readable and rewarding.
 
 ## Capabilities and Constraints
 

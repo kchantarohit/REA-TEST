@@ -1,4 +1,4 @@
-# Volt Dash assets and licences (v4.0)
+# Volt Dash assets and licences (v5.0)
 
 Everything that ships inside `index.html` / the APK is listed here. The in-app copy is
 **Settings > Credits**, which shows the same entries and the full licence texts.
@@ -16,12 +16,14 @@ No other third-party art, audio, fonts or code ships. esbuild is a build tool on
 
 | Asset | How it is made |
 |---|---|
-| The six couriers (Rio, Mina, Tomas, Esme, Noor, Oskar) | `art/build_models.py`, run in Blender 4.0 headless (`blender -b --factory-startup -P art/build_models.py -- src/models/crew.glb`). Bodies are a Skin modifier over a joint graph + one Subdivision level, weighted with Blender's bone-heat automatic weights; heads, faces, hands, shoes, hair, hats, bags and clothing details are scripted meshes. One 24-bone skeleton per courier (face bones for blinking/shouting, swing bones for hair, bags and scarves). Output: `src/models/crew.glb` (one file, six skinned meshes, ~4.7-5.2k triangles each, no textures). Blender is a tool; its GPL does not apply to the generated files. |
+| The seven couriers (Rio, Mina, Tomas, Esme, Noor, Oskar, and v5's Juno) and Vex, the v5 rival courier | `art/build_models.py`, run in Blender 4.0 headless (`blender -b --factory-startup -P art/build_models.py -- src/models/crew.glb`). Bodies are a Skin modifier over a joint graph + one Subdivision level, weighted with Blender's bone-heat automatic weights; heads, faces, hands, shoes, hair, hats, bags and clothing details are scripted meshes. One 24-bone skeleton per courier (face bones for blinking/shouting, swing bones for hair, bags and scarves). Output: `src/models/crew.glb` (one file, eight skinned meshes, ~4.7-5.2k triangles each, no textures). v5 added two entries to the same script: Juno and Vex reuse the scripted parts in new combinations; nothing was imported. Blender is a tool; its GPL does not apply to the generated files. |
 | Courier animation | Procedural, in `src/crew.js`: run, jump, roll, scooter, idle, crash and caught poses blended on the bones, plus spring-driven secondary motion. |
 | Clank, the Kick Scooter, obstacles and pickups | Built from three.js geometry in `src/vehicles.js` and `src/entities.js`. |
 | City, road, skylines, sky, puddles, particles | Generated at runtime: `src/world.js`, `src/citytex.js` (canvas-painted facades, shopfronts, signs, skylines, asphalt, paving), `src/fx.js`, `src/post.js`. |
 | Shop names on facades | Invented for Volt Dash: Lumo Noodles, Pip's Repairs, Okra Bakery, Halo Laundry, Ginkgo Books, Tandem Cycles, Night Owl Deli, Kite Pharmacy. Blade signs use generic words only (RAMEN, HOTEL, OPEN, 24 H, DINER, VOLT). |
-| Icons, UI, audio | Hand-authored SVG (`src/icons.js`) and WebAudio synthesis (`src/audio.js`), unchanged from v3. |
+| Icons, UI, audio | Hand-authored SVG (`src/icons.js`, v5 adds clank, pass, week, near, sliders and rival in the same pen style) and WebAudio synthesis (`src/audio.js`). The v5 soundtrack (drum kit, bassline, intensity layer, siren line) and the new effects (whoosh, thud, siren, roar, slam, countdown) are generated in code from oscillators and noise; no samples, no third-party music. |
+| Clank's crate, the best-distance sign | Canvas-painted at runtime in `src/textures.js` (v5). |
+| Set pieces, Clank's attacks, the Route Pass, weekly challenges | Original game design, authored as data in `src/setpieces.js`, `src/attacks.js` and `src/catalog.js`. |
 | App icon | `scripts/make-icon.mjs`: Rio's portrait rendered from his v4 model in the built game (debug hook), composited on the dusk-highway background. |
 
 ## Sources evaluated for v4 and not used

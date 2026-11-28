@@ -52,7 +52,10 @@ export function createRival(scene, buildModel) {
       const air = st.hopT < 1 ? Math.sin(st.hopT * Math.PI) : 0;
       root.position.set(f.x, 0.8 + air * 1.6, f.z);
       shadow.position.y = -0.77 - air * 1.6;
-      Object.assign(ctx, { time: f.time, speed: f.speed, grounded: air === 0, vy: st.hopT < 0.5 ? 6 : -6, lean: 0 });
+      ctx.time = f.time;
+      ctx.speed = f.speed;
+      ctx.grounded = air === 0;
+      ctx.vy = st.hopT < 0.5 ? 6 : -6;
       model.update(dt, ctx);
     },
   };

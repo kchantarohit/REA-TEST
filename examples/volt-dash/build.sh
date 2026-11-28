@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build Volt Dash end to end: web bundle -> single offline index.html -> signed APK.
-# Output: out/volt-dash-v4.apk. Needs node/npm, a JDK, and Android build tools on PATH
+# Output: out/volt-dash-v5.apk. Needs node/npm, a JDK, and Android build tools on PATH
 # (aapt v1, dalvik-exchange, zipalign, apksigner, keytool).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
 BUILD=build
 OUT=out
-APK="$OUT/volt-dash-v4.apk" # v1-v3 APKs stay untouched in out/; same package + key, so v4 installs as an update
+APK="$OUT/volt-dash-v5.apk" # v1-v4 APKs stay untouched in out/; same package + key, so v5 installs as an update
 KEYSTORE=android/debug.keystore
 KS_PASS=android # debug-only key, safe to commit
 
@@ -34,8 +34,11 @@ mkdir -p "$BUILD/classes" "$OUT" android/assets
 step "inline into android/assets/index.html"
 node scripts/inline.mjs src/index.html "$BUILD/game.js" android/assets/index.html
 
-step "self-check (track rules, stages, economy, letters, chase, combo, save migration, quality tiers, assets)"
+step "self-check (track rules, set pieces, Clank attacks, feel/input, economy, weekly + Route Pass, save migration v1-v4 -> v5, quality tiers, assets)"
 node scripts/selfcheck.mjs
+
+step "balance sim (casual / average / good, 30 days)"
+node scripts/sim.mjs 30
 
 if [ ! -f android/res/mipmap-xxxhdpi/ic_launcher.png ]; then
   step "render launcher icons"

@@ -1,4 +1,4 @@
-# Volt Dash design system (v4, "night-shift dispatch board" + toon dusk city)
+# Volt Dash design system (v5, "night-shift dispatch board" + toon dusk city)
 
 Built world, documented after the v3 build. Source of truth: `src/index.html` tokens and components.
 
@@ -53,3 +53,29 @@ The menus stayed the v3 dispatch board; v4 rebuilt everything behind them in one
 - **Graphics segment**: Low / Med / High with a one-line note per tier.
 - **Credits sheet**: cream label cards per credit, with the licence text in a disclosure.
 - **Boot splash**: the wordmark and a pink progress sliver while the crew models decode; it does not animate when reduced motion is on.
+
+## v5: game-feel layer (same tokens, same type)
+v5 kept every token and component above; the additions are run-time moments, built from the same label stock, stamps and stickers.
+
+- **Countdown**: a cream sticker numeral (3, 2, 1) with an ink rim, rotated -6deg; GO is a pink sticker. One line of night-strip copy under the first number.
+- **CLOSE! stamp**: an amber sticker with an ink rim and a one-line reason (Near-miss, Tight hop, Late slide). Short and loud: 0.8 s, then it lifts away.
+- **Spark chain chip**: a small cream label ("+12") under the runner that ticks on every pickup once a chain reaches 3. It replaces per-pickup number popups (no allocation per Spark).
+- **Clank meter**: Clank's face icon plus a 62px bar on the night strip in the HUD corner; green far, amber closer, red on your heels.
+- **Attack stamp**: the red danger label with a title, a one-line instruction and a draining fuse that shows the 1.5 s telegraph. On the road the threatened lanes pulse red. A surge adds an amber and red edge glow (functional, like the danger vignette).
+- **Set-piece card**: the stage-banner pattern recoloured per piece (Rooftop amber, Laser pink, Slick cyan, Rival green, Spark Rush spark yellow), placed under the stage banner so both can show at a stage start.
+- **Race chip**: a cream label with Vex's lead and a two-dot track.
+- **Route Pass ticket (home)**: a cream ticket above the stats chips: the pass icon, a tier stamp, a pink progress bar and the next reward.
+- **Route Pass sheet**: a 5 x 6 grid of tier tiles (earned: dimmed with a green dot; next: cream with a pink rim, tilted; tier 30: amber), then the scooter skin swatches.
+- **Weekly cards**: job-card layout with a pink-ink bar and a "new set in n days" note.
+- **Results**: six tally tiles in three columns (distance, Sparks, best combo, near-misses, Shook Clank, XP), a Route Pass bar that fills from where the run started, and one dashed "next goal" ticket. The card slides up rather than popping.
+- **Feel panel** (hidden: 5 taps on the version label): night-sheet sliders with cream thumbs on pink rims and amber tabular values.
+
+### 3D additions
+- **Ghost best line**: a cyan floor strip and a thin finish-line arch with a cream "YOUR BEST" sign, additive, one material.
+- **Attack telegraph**: additive red strips on the threatened lanes. Clank rolls into shot during a telegraph; his gutter brushes swing out wide on a sweep.
+- **Crate**: a painted slat crate (stencilled C-14) that tumbles over the runner into its lane.
+- **Speed lines**: thin cream streaks past the road edges above about 27 m/s (Medium and High). High also adds a radial blur at the screen edges and a chromatic split on crashes and near-misses, both inside the colour-grade pass.
+- **Camera**: lower and closer than v4 (3.55 m high instead of 4.35); Feel can move it. Stage changes swing it out and back over 1.3 s; crashes punch the FOV in and freeze the framing for the hit-stop.
+
+### Motion moments (v5)
+Countdown, CLOSE!, Shook Clank!, NEW BEST!, Passed Vex! and the set-piece card are the authored moments; each runs once per event. Reduced motion swaps them for fades and stops the surge glow's pulse.

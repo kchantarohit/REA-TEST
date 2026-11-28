@@ -2,8 +2,10 @@
 // rendered here from catalog data. Every interactive element carries data-act (+ data-arg)
 // and one delegated click handler forwards it to main.js as h.act(act, arg, element).
 import {
-  CHARACTERS, DAILY, ITEMS, MAX_CHAR_LEVEL, MAX_UPGRADE, OUTFIT_PRICE, UPGRADES, WORD_GEMS, charUpgradeCost, upgradeCost, xpForLevel,
+  CHARACTERS, DAILY, ITEMS, MAX_CHAR_LEVEL, MAX_UPGRADE, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, charById, charUpgradeCost,
+  upgradeCost, xpForLevel,
 } from './catalog.js';
+import { FEEL } from './feel.js';
 import { STAGE_COLORS } from './track.js';
 import { ICONS, icon } from './icons.js';
 import { CREDITS } from './credits.js';
@@ -24,6 +26,26 @@ const TILE = {
 const GFX_NOTE = { low: 'Fastest. No outlines or glow', medium: 'Outlines and particles', high: 'Adds glow and colour grading' };
 const TONE = { good: '#7ff0b0', bad: '#ff8a8e', gold: '#ffd36b', info: '#7fe3ff' };
 const TUTORIAL = [null, ['swipeH', 'Swipe left or right to switch lanes'], ['swipeUp', 'Swipe up to jump'], ['swipeDown', 'Swipe down to slide']];
+/** A Route Pass reward as a small icon + label (ic, label). */
+export function rewardBits(r) {
+  if (r.char) return ['chars', charById(r.char).name.split(' ')[0]];
+  if (r.cells) return ['cell', fmt(r.cells)];
+  if (r.gems) return ['gem', String(r.gems)];
+  if (r.item) return [r.item, ITEMS[r.item]?.name.split(' ')[0] || ''];
+  if (r.skin != null) return ['scooter', 'Skin'];
+  if (r.outfit) return ['shirt', charById(r.outfit[0]).name.split(' ')[0]];
+  return ['star', ''];
+}
+const rewardText = (r) => {
+  if (r.char) return `${charById(r.char).name} joins the crew`;
+  if (r.cells) return `${fmt(r.cells)} Sparks`;
+  if (r.gems) return `${r.gems} Gems`;
+  if (r.item) return ITEMS[r.item]?.name || '';
+  if (r.skin != null) return `${SKINS[r.skin].name} scooter skin`;
+  if (r.outfit) return `${charById(r.outfit[0]).outfits[r.outfit[1]].name} outfit for ${charById(r.outfit[0]).name.split(' ')[0]}`;
+  return '';
+};
+export { rewardText };
 const STAT_ROWS = [
   ['flag', 'Shifts run', (s) => s.runs],
   ['trophy', 'Best score', (s, S) => S.best],
@@ -38,6 +60,10 @@ const STAT_ROWS = [
   ['siren', 'Times Clank got you', (s) => s.caught],
   ['scooter', 'Scooter rides', (s) => s.scooters],
   ['word', 'Daily words spelled', (s) => s.words],
+  ['near', 'Near-misses', (s) => comma(s.near)],
+  ['clank', 'Clank attacks shaken off', (s) => s.shook],
+  ['pass', 'Set pieces cleared', (s) => s.pieces],
+  ['rival', 'Races won against Vex', (s) => s.rivals],
 ];
 
 /** A tiny portrait of a courier for the profile badge (skin, hair style and outfit colours). */
@@ -77,6 +103,8 @@ export function createUI(h) {
     stageBadge: $('stage-badge'), stageFill: $('stage-fill'), layer: $('layer-slot'), toasts: $('toasts'),
     combo: $('combo'), comboN: $('combo-n'), comboFill: $('combo-fill'), comboX: $('combo-x'), pops: $('pops'),
     letters: $('letters'), vignette: $('vignette'), warn: $('warn-slot'),
+    count: $('countdown'), chain: $('chain'), chainN: $('chain-n'), meter: $('clank-meter'), surge: $('surge-glow'),
+    race: $('race'), raceTxt: $('race-txt'), raceVex: $('race-vex'), raceYou: $('race-you'),
   };
   const fillIcons = (root) => root.querySelectorAll('[data-icon]').forEach((n) => (n.innerHTML = ICONS[n.dataset.icon] || ''));
   fillIcons(document);
@@ -92,6 +120,7 @@ export function createUI(h) {
   wire('#btn-profile', 'tab', 'trophies');
   wire('#btn-daily', 'daily');
   wire('#btn-word', 'word');
+  wire('#btn-pass', 'pass');
   wire('[data-go="missions"]', 'tab', 'missions');
   document.querySelectorAll('.nav-btn').forEach((n) => wire(`.nav-btn[data-tab="${n.dataset.tab}"]`, 'tab', n.dataset.tab));
   document.querySelectorAll('[data-shop-tab]').forEach((n) => wire(`[data-shop-tab="${n.dataset.shopTab}"]`, 'shop-tab', n.dataset.shopTab));
@@ -108,6 +137,12 @@ export function createUI(h) {
   wire('#char-prev', 'char', '-1');
   wire('#char-next', 'char', '1');
 
+  // Feel panel sliders report every move (input), not just clicks
+  document.addEventListener('input', (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    if (!t.dataset || !t.dataset.feel) return;
+    h.act('feel', t.dataset.feel, t);
+  });
   document.addEventListener('click', (e) => {
     const t = /** @type {HTMLElement} */ (e.target).closest('[data-act]');
     if (!t || t.hasAttribute('disabled')) return;
@@ -130,7 +165,7 @@ export function createUI(h) {
   let tab = 'home';
   let sheet = null;
   let reviveTimer = 0;
-  const shown = { score: -1, cells: -1, gems: -1, mult: '', stage: 0, combo: -1, danger: -1 };
+  const shown = { score: -1, cells: -1, gems: -1, mult: '', stage: 0, combo: -1, danger: -1, chain: -1, meter: -1, meterCls: '', race: '' };
   const pw = {};
 
   function setTab(name) {
@@ -175,6 +210,12 @@ export function createUI(h) {
     $('daily-dot').hidden = !v.badges.daily;
     $('daily-sub').textContent = v.daily.claimable ? `Day ${v.daily.slot + 1} is ready` : 'Back tomorrow';
     $('jobs-sub').textContent = `${v.missions.filter((m) => m.claimed).length} of 3 done`;
+    const p = v.pass;
+    const [nic, nlab] = p.next ? rewardBits(p.next) : ['trophy', 'Done'];
+    $('btn-pass').innerHTML = `${icon('pass')}<span><b>Route Pass<span class="tier">Tier ${p.tier}</span></b>
+      <span class="bar" aria-hidden="true"><i style="width:${p.done ? 100 : ((100 * p.into) / p.need).toFixed(1)}%"></i></span></span>
+      <span class="next">${p.done ? 'Complete' : `${icon(nic)}${esc(nlab)}`}</span>`;
+    $('btn-pass').setAttribute('aria-label', p.done ? 'Route Pass complete' : `Route Pass tier ${p.tier}, ${p.need - p.into} XP to the next reward`);
     for (const k of ['shop', 'chars', 'missions']) /** @type {HTMLElement} */ (document.querySelector(`[data-badge="${k}"]`)).hidden = !v.badges[k];
   }
 
@@ -233,8 +274,10 @@ export function createUI(h) {
     if (!owned) {
       const gate = c.unlock.level && S.level < c.unlock.level;
       const poor = (c.unlock.cells || 0) > S.cells || (c.unlock.gems || 0) > S.gems;
-      actions = gate
-        ? `<button class="btn" disabled>${icon('lock')}Reach level ${c.unlock.level}</button>`
+      actions = c.unlock.pass
+        ? `<button class="btn" disabled>${icon('pass')}Route Pass tier ${c.unlock.pass}</button>`
+        : gate
+          ? `<button class="btn" disabled>${icon('lock')}Reach level ${c.unlock.level}</button>`
         : `<button class="btn ${poor ? 'poor' : 'buy'}" data-act="char-unlock" data-arg="${c.id}">Hire ${priceHtml(c.unlock)}</button>`;
     } else if (pick >= 0) {
       actions = `<button class="btn ghost on-paper" data-act="outfit" data-arg="${o.sel}">Keep current</button>
@@ -274,6 +317,19 @@ export function createUI(h) {
         <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
         <div class="m-meta"><span class="num">${fmt(m.progress)} / ${fmt(m.target)}</span><span class="reward">${reward} &middot; ${m.xp} XP</span></div></div>`;
     }).join('');
+    $('weekly-list').innerHTML = v.weekly.map((c, i) => {
+      const pct = Math.min(100, (100 * c.progress) / c.target);
+      const reward = c.reward.cells ? `${icon('cell')}${c.reward.cells}` : `${icon('gem')}${c.reward.gems}`;
+      const act = c.claimed
+        ? `<span class="m-claimed got" aria-label="Claimed">${icon('check')}</span>`
+        : c.done
+          ? `<button class="btn sm ok pop-in" data-act="claim-week" data-arg="${i}">Claim</button>`
+          : `<span class="m-claimed" aria-label="In progress">${icon('week')}</span>`;
+      return `<div class="label w-card ${c.done ? 'done' : ''}"><h4>${esc(c.text)}</h4><div class="m-act">${act}</div>
+        <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
+        <div class="m-meta"><span class="num">${fmt(c.progress)} / ${fmt(c.target)}</span><span class="reward">${reward} &middot; ${c.xp} XP</span></div></div>`;
+    }).join('');
+    $('week-sub').textContent = v.weekLeft;
     const w = v.word;
     $('word-card').innerHTML = `<div class="tile" style="--c:#ff8aa6">${icon('word')}</div><div class="rc-body"><h3>Word hunt</h3>
       <p>${w.claimed ? 'Spelled and paid. New word tomorrow.' : w.done ? `You spelled ${w.word}. Claim ${WORD_GEMS} Gems!` : `${w.got.filter(Boolean).length} of 5 letters found today.`}</p></div>
@@ -323,7 +379,34 @@ export function createUI(h) {
           ${['low', 'medium', 'high'].map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-act="quality" data-arg="${q}" aria-pressed="${st.quality === q}">${q === 'medium' ? 'Med' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
         <div class="set-row">${icon('star')}<span class="lbl">Credits<small class="sub">Who made what, and the licences</small></span><button class="btn sm ghost" data-act="credits">View</button></div>
         <div class="set-row" style="border:0">${icon('reset')}<span class="lbl">Progress</span><button class="btn sm danger" data-act="reset">Reset</button></div>
-        <div class="version">Volt Dash 4.0 &middot; plays offline</div></div>`;
+        <button class="version" data-act="ver" aria-label="Volt Dash version 5.0">Volt Dash 5.0 &middot; plays offline</button></div>`;
+    },
+    /** Hidden tuning panel (5 taps on the version label): values save on this phone only. */
+    feel(S, v) {
+      const rows = Object.entries(FEEL).map(([k, f]) => {
+        const val = v.feel[k];
+        return `<div class="feel-row"><label for="feel-${k}">${f.label}</label><output id="feel-out-${k}">${feelFmt(k, val)}</output>
+          <input id="feel-${k}" type="range" min="${f.min}" max="${f.max}" step="${f.step}" value="${val}" data-feel="${k}"></div>`;
+      }).join('');
+      return `<div class="sheet tall">${sheetHead('Feel', 'Tune the controls, then tell us your numbers.')}
+        <div class="scroll">${rows}<p class="feel-note">Speed changes apply from the next run. Everything else applies at once. Saved on this phone only, apart from your progress.</p></div>
+        <button class="btn ghost" style="width:100%" data-act="feel-reset">Reset to defaults</button></div>`;
+    },
+    pass(S, v) {
+      const p = v.pass;
+      const tiles = PASS_REWARDS.map((r, i) => {
+        const t = i + 1;
+        const [ic, lab] = rewardBits(r);
+        const cls = t <= p.tier ? 'got' : t === p.tier + 1 ? 'next' : '';
+        return `<div class="tier-tile ${cls} ${t === PASS_TIERS ? 'big' : ''}" aria-label="Tier ${t}: ${esc(rewardText(r))}${t <= p.tier ? ', earned' : ''}">${t}${icon(ic)}<b>${esc(lab)}</b></div>`;
+      }).join('');
+      const skins = SKINS.map((k, i) => {
+        const own = S.skins.own.includes(i);
+        return `<button class="skin ${S.skins.sel === i ? 'on' : ''} ${own ? '' : 'locked'}" style="--a:${k.deck};--b:${k.trim};--c:${k.grip}" data-act="skin" data-arg="${i}" aria-label="${esc(k.name)} scooter skin${own ? '' : ', locked'}" ${own ? '' : 'disabled'}></button>`;
+      }).join('');
+      const sub = p.done ? 'All 30 tiers earned. Legend.' : `Tier ${p.tier} of ${PASS_TIERS}. ${p.need - p.into} XP to the next one. Runs, jobs and weekly challenges all count.`;
+      return `<div class="sheet tall">${sheetHead('Route Pass', sub)}<div class="scroll"><div class="pass-grid">${tiles}</div>
+        <div class="skins"><span>Scooter</span>${skins}</div></div></div>`;
     },
     credits() {
       const rows = CREDITS.map((c) => `<div class="label credit">
@@ -449,6 +532,11 @@ export function createUI(h) {
 
   function warn(text, calm = false, ic = 'siren') {
     el.warn.innerHTML = `<div class="warn ${calm ? 'calm' : ''}">${icon(ic)}${esc(text)}</div>`;
+  }
+  function feelFmt(k, v) {
+    const f = FEEL[k];
+    const d = f.step < 0.01 ? 3 : f.step < 0.1 ? 2 : f.step < 1 ? 1 : 0;
+    return `${Number(v).toFixed(d)}${f.unit ? ` ${f.unit}` : ''}`;
   }
 
   return {
@@ -613,8 +701,106 @@ export function createUI(h) {
     },
     clearBanner() {
       $('banner-slot').innerHTML = '';
+      $('piece-slot').innerHTML = '';
       el.warn.innerHTML = '';
       el.pops.innerHTML = '';
+      el.count.innerHTML = '';
+      el.surge.classList.remove('on');
+      el.race.hidden = true;
+    },
+    // ---------- v5 HUD moments ----------
+    /** Run-start countdown: 3, 2, 1, 'GO', or '' to clear. */
+    countdown(n, sub = '') {
+      el.count.innerHTML = n === '' ? '' : `<b class="${n === 'GO' ? 'go' : ''}">${n === 'GO' ? 'GO!' : n}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+    },
+    /** Near-miss popup. */
+    closePop(text, sub) {
+      const p = document.createElement('div');
+      p.className = 'close-pop';
+      p.style.marginLeft = `${Math.round(Math.random() * 60 - 30)}px`;
+      p.innerHTML = `${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+      el.pops.appendChild(p);
+      while (el.pops.children.length > 3) el.pops.firstChild.remove();
+      setTimeout(() => p.remove(), 850);
+    },
+    /** Spark chain counter (+n), hidden under 3. */
+    chain(n) {
+      if (n === shown.chain) return;
+      shown.chain = n;
+      el.chain.classList.toggle('off', n < 3);
+      if (n >= 3) {
+        el.chainN.textContent = `+${n}`;
+        el.chain.classList.remove('tick');
+        void el.chain.offsetWidth;
+        el.chain.classList.add('tick');
+      }
+    },
+    /** Distance-to-Clank meter, 0 (far) .. 1 (on your heels). */
+    clankMeter(m) {
+      const q = Math.round(m * 40) / 40;
+      if (q === shown.meter) return;
+      shown.meter = q;
+      el.meter.style.setProperty('--m', q.toFixed(3));
+      const cls = q > 0.7 ? 'hot' : q > 0.4 ? 'warm' : '';
+      if (cls !== shown.meterCls) {
+        el.meter.classList.toggle('hot', cls === 'hot');
+        el.meter.classList.toggle('warm', cls === 'warm');
+        shown.meterCls = cls;
+      }
+    },
+    /** Attack telegraph: a red stamp with a draining fuse. */
+    attackWarn(title, sub, secs) {
+      el.warn.innerHTML = `<div class="warn attack" style="--t:${secs.toFixed(2)}s" role="alert"><span>${icon('siren')}${esc(title)}</span><small>${esc(sub)}</small><span class="fuse"><i></i></span></div>`;
+    },
+    attackResult(text, good, ic = 'escape') {
+      el.warn.innerHTML = `<div class="warn ${good ? 'win' : ''}">${icon(ic)}${esc(text)}</div>`;
+    },
+    clearWarn() {
+      el.warn.innerHTML = '';
+    },
+    surge(on) {
+      el.surge.classList.toggle('on', on);
+    },
+    /** Set-piece title card. */
+    pieceCard(title, sub, color) {
+      $('piece-slot').innerHTML = `<div class="piece-card" style="--pc:${color}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
+      setTimeout(() => {
+        const c = $('piece-slot').querySelector('.piece-card b');
+        if (c && c.textContent === title) $('piece-slot').innerHTML = '';
+      }, 2700);
+    },
+    /** Rival Dash chip; lead > 0 = Vex ahead; null hides it. */
+    race(lead) {
+      const show = lead != null;
+      el.race.hidden = !show;
+      if (!show) return;
+      const t = lead > 0 ? `Vex +${Math.ceil(lead)} m` : `You +${Math.max(0, Math.floor(-lead))} m`;
+      if (t !== shown.race) {
+        shown.race = t;
+        el.raceTxt.textContent = t;
+        el.race.classList.toggle('lead', lead <= 0);
+      }
+      const k = Math.round(Math.max(-8, Math.min(8, lead)) * 4) / 4;
+      if (k !== shown.raceK) {
+        shown.raceK = k;
+        el.raceVex.style.left = `${50 + k * 5}%`;
+        el.raceYou.style.left = '50%';
+      }
+    },
+    /** Big sticker pop for NEW BEST / Shook Clank / race wins (reuses the combo pop). */
+    bigPop(word, sub, color) {
+      const p = document.createElement('div');
+      p.className = 'combo-pop';
+      p.style.setProperty('--pc', color);
+      p.style.setProperty('--rot', `${(Math.random() * 8 - 4).toFixed(1)}deg`);
+      p.innerHTML = `<b>${esc(word)}</b><small>${esc(sub)}</small>`;
+      el.pops.replaceChildren(p);
+      setTimeout(() => p.remove(), 1100);
+    },
+    /** Live value next to a Feel slider. */
+    feelValue(k, v) {
+      const o = $(`feel-out-${k}`);
+      if (o) o.textContent = feelFmt(k, v);
     },
     tutorial(step) {
       const t = TUTORIAL[step || 0];
@@ -653,6 +839,12 @@ export function createUI(h) {
     results(r) {
       $('over-title').textContent = r.caught ? 'Swept up!' : r.isBest ? 'What a shift!' : 'Shift over';
       $('over-cause').textContent = r.cause;
+      const p = r.pass;
+      const up = p.tier > p.before ? ' · new tier!' : '';
+      $('over-pass').innerHTML = `${icon('pass')}<b>Route Pass tier ${p.tier}${p.done ? ' (complete)' : ''} <span style="color:var(--pink-d)">+${p.gained} XP${up}</span></b>
+        <span class="bar"><i style="width:${(100 * p.fromFrac).toFixed(1)}%" data-w="${p.done ? 100 : (100 * p.frac).toFixed(1)}%"></i></span>`;
+      $('over-goal').innerHTML = `${icon(r.goal.ic)}<span>${esc(r.goal.text)}</span>`;
+      setTimeout(() => $('over-pass').querySelectorAll('i').forEach((i) => (i.style.width = i.dataset.w)), 500);
       $('over-badge').hidden = !r.isBest;
       countUp($('over-score'), r.score, 900);
       $('over-tally').innerHTML = r.tally

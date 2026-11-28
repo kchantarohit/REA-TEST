@@ -3,7 +3,7 @@
 // returns {ok, ...} instead of throwing, so the UI can show an error shake.
 import {
   ACHIEVEMENTS, CHARACTERS, DAILY, ITEMS, MAX_TIER, OUTFIT_PRICE, PASS_REWARDS, PASS_TIERS, SKINS, UPGRADES, WORD_GEMS, addXp, charById, charUpgradeCost,
-  dailyStatus, missionSet, passTier, rollMystery, runXp, upgradeCost, weeklySet, wordOfDay,
+  dailyStatus, missionSet, passRunXp, passTier, rollMystery, runXp, upgradeCost, weeklySet, wordOfDay,
 } from './catalog.js';
 
 /** @typedef {import('./save.js').Save} Save */
@@ -209,12 +209,13 @@ export function applyRun(S, run) {
   S.runs++;
   const xp = runXp(run.meters, run.cells);
   const passBefore = passTier(S.pass.xp);
-  const pass = addPassXp(S, xp);
+  const passGain = passRunXp({ ...run.stats, meters: run.meters });
+  const pass = addPassXp(S, passGain);
   const week = run.today ? weeklyProgress(S, run.today, run.stats) : [];
   const lv = addXp(S.level, S.xp, xp);
+  if (lv.ups) S.gems += Math.floor(lv.level / 2) - Math.floor(S.level / 2); // a Gem every second level (v4: 2 per level)
   S.level = lv.level;
   S.xp = lv.xp;
-  if (lv.ups) S.gems += 2 * lv.ups; // small level-up gift
   const t = S.stats;
   const r = run.stats;
   t.runs = S.runs;
@@ -234,7 +235,7 @@ export function applyRun(S, run) {
   t.pieces += r.pieces || 0;
   t.rivals += r.rivals || 0;
   const unlocked = checkAchievements(S);
-  return { xp, levelUps: lv.ups, isBest, newlyDone, unlocked, pass, passBefore, week };
+  return { xp, passXp: passGain, levelUps: lv.ups, isBest, newlyDone, unlocked, pass, passBefore, week };
 }
 
 // ---------- v5: Route Pass ----------

@@ -17,7 +17,7 @@ export const CHASE = {
   LUNGE: 0.9,
   CLOSE_SPEED: 14, // m/s while closing in
   DROP_SPEED: 3.2, // m/s while falling back
-  STALK: 4.6, // looming just behind while an attack is telegraphed
+  STALK: 2.9, // looming right behind (in shot) while an attack is telegraphed
   PUSHED: 30, // shoved back by Hyper Dash or the scooter
 };
 
@@ -66,7 +66,7 @@ export function createChase() {
     },
     /** 0 (far back) .. 1 (on your heels) for the HUD meter. */
     meter() {
-      return Math.max(0, Math.min(1, (CHASE.PUSHED - st.gap) / (CHASE.PUSHED - CHASE.NEAR)));
+      return Math.max(0, Math.min(1, (CHASE.FAR + 4 - st.gap) / (CHASE.FAR + 4 - CHASE.NEAR)));
     },
     /** Run start: Clank is already right behind. */
     start() {

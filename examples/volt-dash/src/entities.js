@@ -54,7 +54,7 @@ import {
   sliderX,
 } from './track.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bestTexture, crateTexture, gapTexture, letterTexture, panelTexture, stripeTexture } from './textures.js';
 import { aoTexture } from './citytex.js';
 import { addInk, glow, toonMaterial } from './toon.js';
@@ -362,12 +362,20 @@ export function createEntities(scene) {
   // personal-best ghost line: a glowing strip across the road plus a sign at the kerb
   const ghostMat = new MeshBasicMaterial({ color: '#3ee6f0', transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false });
   const ghost = new Group();
-  const ghostStrip = new Mesh(new PlaneGeometry(LANE_W * 3 + 0.6, 0.5).rotateX(-Math.PI / 2), ghostMat);
+  const ghostStrip = new Mesh(new PlaneGeometry(LANE_W * 3 + 0.6, 1.4).rotateX(-Math.PI / 2), ghostMat);
   ghostStrip.position.y = 0.03;
   ghost.add(ghostStrip);
+  // a thin finish-line arch over the road, so the line reads from far away
+  const half = LANE_W * 1.5 + 0.5;
+  const arch = new Mesh(mergeGeometries([
+    new BoxGeometry(0.16, 3.6, 0.16).translate(-half, 1.8, 0),
+    new BoxGeometry(0.16, 3.6, 0.16).translate(half, 1.8, 0),
+    new BoxGeometry(half * 2 + 0.16, 0.16, 0.16).translate(0, 3.6, 0),
+  ]), ghostMat);
+  ghost.add(arch);
   const signMat = new MeshBasicMaterial({ transparent: true });
-  const sign = new Mesh(new PlaneGeometry(2.2, 0.82), signMat);
-  sign.position.set(LANE_W * 1.5 + 1.3, 2.1, 0);
+  const sign = new Mesh(new PlaneGeometry(2.4, 0.9), signMat);
+  sign.position.set(0, 4.15, 0);
   ghost.add(sign);
   ghost.visible = false;
   scene.add(ghost);

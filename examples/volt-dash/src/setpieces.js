@@ -11,7 +11,7 @@
 // gap: seconds to the next row at the stage speed cap, 'c' = roof chain (4 m), or
 // 'beat' = laser rows pitched on a multiple of half the laser period, so every gate in the
 // alley toggles on the same beat.
-import { BARRIER_D, CELL_Y, LASER_D, LASER_PERIOD, POD_H, POD_LEN, RAMP_LEN, podSurface } from './track.js';
+import { BARRIER_D, CELL_Y, LASER_D, LASER_PERIOD, POD_H, POD_LEN, RAMP_LEN, podSurface, stageAt } from './track.js';
 
 export const ROOF_GAP = 4;
 
@@ -26,14 +26,20 @@ export const PIECES = {
       ['.', 'R', 'g', 'c'],
       ['s', 'R', 'R', 'c'],
       ['.', '.', 'R', 'c'],
-      ['g', '.', 'R', 'c'],
-      ['.', 'R', 'R', 'c'],
-      ['b', 'R', '.', 'c'],
-      ['R', 'R', '.', 'c'],
-      ['R', '.', 'g', 'c'],
-      ['R', 'R', 's', 'c'],
+      ['g', '.', 'R', 1.0],
+      ['A', 's', '.', 0.8, { len: 22 }],
+      ['P', 's', 'b', 'c'],
+      ['R', '.', '.', 'c'],
+      ['R', 'R', 'g', 'c'],
+      ['.', 'R', '.', 'c'],
+      ['b', 'R', 's', 1.0],
+      ['s', 'A', 's', 0.8, { len: 22 }],
+      ['s', 'P', '.', 'c'],
       ['.', 'R', 'b', 'c'],
-      ['s', 'R', 's', 0.9],
+      ['g', 'R', 'R', 'c'],
+      ['.', '.', 'R', 'c'],
+      ['s', 'R', 'R', 'c'],
+      ['b', 'R', '.', 0.9],
       ['A', 'S', 'A', 1.0, { len: 26 }],
     ],
   },
@@ -104,6 +110,9 @@ export const PIECES = {
       ['S', 'A', 'S', 0.2, { len: 26 }],
       ['S', 'S', 'S', 0.2, { len: 26 }],
       ['A', 'S', 'A', 0.2, { len: 26 }],
+      ['S', '.', 'S', 0.2, { len: 26 }],
+      ['A', 'S', 'A', 0.2, { len: 26 }],
+      ['.', 'S', '.', 0.2, { len: 26 }],
       ['S', 'S', 'S', 0.9, { len: 26 }],
     ],
   },
@@ -133,10 +142,10 @@ export const OPENING = {
 
 /** Which set pieces a stage holds: an opener after the stage banner, and a mid-stage Spark Rush on odd stages. */
 export function stagePieces(stage) {
-  const OPENERS = ['rival', 'laser', 'slick', 'rooftop'];
+  const OPENERS = ['rival', 'slick', 'laser', 'rooftop'];
   if (stage === 1) return [{ id: 'rooftop', into: 560 }];
   const list = [{ id: OPENERS[(stage - 2) % OPENERS.length], into: 55 }];
-  if (stage % 2 === 1) list.push({ id: 'rush', into: 760 });
+  if (stage % 2 === 1) list.push({ id: 'rush', into: 700 });
   return list;
 }
 
@@ -216,9 +225,9 @@ export function compilePiece(piece, s0, stage, cap, minGap) {
       // next row starts on a multiple of half a laser period, so every gate toggles together
       const pitch = Math.ceil((len + minGap * cap * 1.25) / halfP) * halfP;
       gap = s + pitch - end;
-    } else gap = Math.max(minGap, gapTok) * cap;
+    } else gap = (obstacles.length || piece.rows[ri + 1]?.slice(0, 3).some((k) => 'bgpPRLl'.includes(k)) ? Math.max(minGap, gapTok) : gapTok) * cap; // no reaction gap needed between Spark-only rows
     const row = {
-      s, end, nextS: end + gap, stage, safeLane: slots.findIndex((k) => !'pL'.includes(k)), slots,
+      s, end, nextS: end + gap, stage: stageAt(s), safeLane: slots.findIndex((k) => !'pL'.includes(k)), slots,
       obstacles, cells, power: null, gem: null, letter: null,
       piece: { id: piece.id, index: ri, count: piece.rows.length, chained: gapTok === 'c' },
     };

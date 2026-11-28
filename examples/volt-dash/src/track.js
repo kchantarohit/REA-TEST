@@ -151,12 +151,13 @@ export function pieceWindows(stage, speedMul = 1) {
 
 /**
  * @param {number} seed
- * @param {{speedMul?: number, opening?: boolean, pieces?: boolean}} [opts]
+ * @param {{speedMul?: number, opening?: boolean, pieces?: boolean, first?: string}} [opts]
+ *   first: debug/screens only, start the run with this set piece.
  *   speedMul scales the speed caps the spacing is measured at (the Feel panel's run speed);
  *   opening = the scripted first run; pieces = false turns set pieces off (v4-style stream).
  */
 export function createGenerator(seed, opts = {}) {
-  const { speedMul = 1, opening = false, pieces = true } = opts;
+  const { speedMul = 1, opening = false, pieces = true, first = '' } = opts;
   const cap = (stage) => stageCap(stage) * speedMul;
   const rnd = mulberry32(seed);
   /** @type {Row[]} */
@@ -165,6 +166,7 @@ export function createGenerator(seed, opts = {}) {
   /** @type {[number, number][]} */
   const quiet = []; // stretches Clank's attacks keep free of obstacles
   let openingLeft = opening;
+  let firstLeft = !!first;
   let index = 0;
   let powerIn = 240; // track distance until a power-up may appear
   let letterIn = LETTER_FIRST; // track distance until a daily-word letter slot
@@ -201,6 +203,10 @@ export function createGenerator(seed, opts = {}) {
       if (openingLeft) {
         openingLeft = false;
         queue.push(...compilePiece(OPENING, s, 1, cap(1), MIN_GAP_TIME + 0.15));
+      }
+      if (firstLeft) {
+        firstLeft = false;
+        if (PIECES[first]) queue.push(...compilePiece(PIECES[first], s, stageAt(s), cap(stageAt(s)), MIN_GAP_TIME + 0.15));
       }
       if (!queue.length && pieces) {
         const st = stageAt(s);
@@ -354,7 +360,7 @@ export function createGenerator(seed, opts = {}) {
       }
       /** @type {CellSpec|null} */
       let gem = null;
-      if (index > 3 && rnd() < 0.035 && free().length) {
+      if (index > 3 && rnd() < 0.006 && free().length) {
         const lanes = free();
         gem = { lane: lanes[Math.floor(rnd() * lanes.length)], s: front + 3, y: 1.0 };
         cellLanes.add(gem.lane);
