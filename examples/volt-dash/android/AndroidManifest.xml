@@ -1,20 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.reatest.voltdash"
-    android:versionCode="8"
-    android:versionName="6.0.1">
+    package="com.kk.voltdash"
+    android:versionCode="1"
+    android:versionName="1.0.0">
 
-    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="36" />
 
+    <!-- No permissions: fully offline. allowBackup off: the save never leaves the device. -->
     <application
         android:label="Volt Dash"
         android:icon="@mipmap/ic_launcher"
-        android:hardwareAccelerated="true">
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:resizeableActivity="true"
+        android:enableOnBackInvokedCallback="true">
+        <!-- screenOrientation is honoured on phones; Android 16 ignores it on large screens (>= 600dp),
+             where the page centres a portrait play column. configChanges keeps the WebView (and a run)
+             alive through rotation, folding and window resizing. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

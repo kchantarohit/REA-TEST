@@ -8,7 +8,7 @@
 
 web
 
-(An offline HTML/WebGL game packaged in a fullscreen Android WebView shell, `com.reatest.voltdash`, portrait only. The design language is the game's own, not Material.)
+(An offline HTML/WebGL game packaged in a fullscreen Android WebView shell, `com.kk.voltdash` on Google Play (targetSdk 36). Portrait on phones; on tablets, foldables and landscape windows the game plays in a centred portrait column. The design language is the game's own, not Material.)
 
 ## Users
 

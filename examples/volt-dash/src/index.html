@@ -25,10 +25,11 @@
   --r-lg: 18px; --r-md: 14px; --r-sm: 10px;
   --display: "Bricolage", system-ui, sans-serif;
   --body: "Bricolage", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --pad-t: max(env(safe-area-inset-top), 10px);
-  --pad-r: max(env(safe-area-inset-right), 14px);
-  --pad-b: max(env(safe-area-inset-bottom), 8px);
-  --pad-l: max(env(safe-area-inset-left), 14px);
+  /* Safe area: env() where the WebView fills it, plus --sat/--sar/--sab/--sal pushed in from MainActivity's WindowInsets. */
+  --pad-t: max(env(safe-area-inset-top), var(--sat, 0px), 10px);
+  --pad-r: max(env(safe-area-inset-right), var(--sar, 0px), 14px);
+  --pad-b: max(env(safe-area-inset-bottom), var(--sab, 0px), 8px);
+  --pad-l: max(env(safe-area-inset-left), var(--sal, 0px), 14px);
   --top-h: 58px;
   --nav-h: 64px;
   --ease: cubic-bezier(.16, 1, .3, 1);
@@ -38,6 +39,14 @@ html, body {
   margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--text); font-family: var(--body); font-size: 15px;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
   touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; font-stretch: 92%;
+}
+/* Large screens and landscape (Android 16 ignores the portrait lock at >= 600dp): the game plays in a
+   centred portrait column no wider than 3:4. contain: layout makes body the box every fixed layer fills. */
+html { background: radial-gradient(90% 55% at 50% 108%, rgba(255, 122, 90, .42), transparent 70%), linear-gradient(var(--night), var(--dusk) 58%, var(--plum-2)); }
+body { position: relative; max-width: calc(100vh * 3 / 4); margin: 0 auto; contain: layout; }
+@media (min-aspect-ratio: 3/4) {
+  html { background-image: repeating-linear-gradient(115deg, transparent 0 46px, rgba(255, 241, 220, .045) 46px 50px), radial-gradient(90% 55% at 50% 108%, rgba(255, 122, 90, .42), transparent 70%), linear-gradient(var(--night), var(--dusk) 58%, var(--plum-2)); }
+  body { box-shadow: 0 0 0 2px rgba(255, 241, 220, .14), 0 0 48px 8px rgba(8, 2, 16, .7); }
 }
 ::selection { background: var(--pink); color: var(--cream); }
 [hidden] { display: none !important; }
@@ -645,6 +654,12 @@ h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; }
 .ab-track .ticks { margin: 0; }
 .ab-track .ticks i.on { background: var(--ac); box-shadow: inset 0 0 0 1.5px rgba(38, 18, 47, .35); }
 .ab-track .stat-line { margin: 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 380px) {
+  /* narrow phones: stat line drops to a second row so the price button never clips */
+  .ab-track { grid-template-columns: 56px minmax(0, 1fr) auto; row-gap: 2px; }
+  .ab-track .stat-line { grid-column: 1 / 3; grid-row: 2; }
+  .ab-track > :last-child { grid-column: 3; grid-row: 1 / 3; }
+}
 .ab-lbl { font: 800 14px/1 var(--display); font-stretch: 80%; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
 .ab-card.locked .tile { filter: saturate(.25); }
 .ab-lock { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 700; color: var(--ink-2); }

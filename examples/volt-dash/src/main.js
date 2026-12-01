@@ -86,8 +86,9 @@ const ATTACK_TITLES = {
 };
 
 async function boot() {
-  const params = new URLSearchParams(location.search);
-  // Debug-only URL params (the APK loads index.html without a query string).
+  // Debug-only URL params (?seed, ?stage, ?god, ?piece, ?debug). VD_DEV is set by build.sh: the release
+  // build compiles it to false, so the store app ignores the query string and ships no test hooks.
+  const params = new URLSearchParams(VD_DEV ? location.search : '');
   const fixedSeed = params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
   const debugStage = Math.max(1, Math.min(20, Math.floor(Number(params.get('stage'))) || 1));
   let god = params.get('god') === '1';
@@ -2516,10 +2517,13 @@ async function boot() {
   function resize() {
     const ratio = pixelRatio(S().settings.quality, window.devicePixelRatio);
     renderer.setPixelRatio(ratio);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    post.setSize(window.innerWidth, window.innerHeight, ratio);
-    fx.setScale((window.innerHeight * ratio) / (2 * Math.tan((70 * Math.PI) / 360)));
-    camera.aspect = window.innerWidth / window.innerHeight;
+    // body is the play column (narrower than the window on tablets / landscape, see index.html)
+    const w = document.body.clientWidth || window.innerWidth;
+    const h = document.body.clientHeight || window.innerHeight;
+    renderer.setSize(w, h);
+    post.setSize(w, h, ratio);
+    fx.setScale((h * ratio) / (2 * Math.tan((70 * Math.PI) / 360)));
+    camera.aspect = w / h;
     runFov = fitFov(camera.aspect);
     camera.updateProjectionMatrix();
     if (G.mode === 'paused') render();
@@ -2581,7 +2585,7 @@ async function boot() {
         return 'exit';
     }
   };
-  window.__voltState = () => ({
+  if (VD_DEV) window.__voltState = () => ({
     mode: G.mode, lane: P.lane, d: G.d, score: Math.floor(G.score), cells: G.cells, gems: G.gems, stage: G.stage,
     hyper: isHyper(), tab: ui.tab, sheet: ui.sheet, tut: G.tut, y: Math.round(P.y * 100) / 100, grounded: P.grounded, rolling: P.rollT > 0,
     quality: S().settings.quality, clankFade: Math.round(clankFade * 100) / 100, clankCovers, clankShown: clank.group.visible,
@@ -2600,8 +2604,8 @@ async function boot() {
     parcels: entities.parcels.map((q) => ({ a: Math.round(q.s - G.d), l: q.lane })), drops: entities.drops.map((q) => ({ a: Math.round(q.s - G.d), l: q.lane })),
     powersAhead: entities.powers.map((q) => ({ k: q.kind, a: Math.round(q.s - G.d), l: q.lane })), zips: entities.zips.map((z) => ({ l: z.lane, a: Math.round(z.s0 - G.d), b: Math.round(z.s1 - G.d) })),
   });
-  // Test hooks for the screenshot script only (?debug=1); the APK never passes it.
-  if (debug) {
+  // Test hooks for the screenshot script only (?debug=1; test builds only).
+  if (VD_DEV && debug) {
     window.__voltDebug = {
       stumble: () => G.mode === 'playing' && stumble(true), // bypasses god/invulnerability so Clank can be filmed
       trick: (n = 1) => {
@@ -2703,8 +2707,8 @@ async function boot() {
       },
     };
   }
-  window.__voltSave = () => JSON.parse(JSON.stringify(S()));
-  if (debug) window.__voltPortrait = (id, size = 512) => portraitURL(id, C.charById(id).outfits[0], size); // app icon renderer
+  if (VD_DEV) window.__voltSave = () => JSON.parse(JSON.stringify(S()));
+  if (VD_DEV && debug) window.__voltPortrait = (id, size = 512) => portraitURL(id, C.charById(id).outfits[0], size); // app icon renderer
 
   applySettings();
   world.setTheme(0, true);

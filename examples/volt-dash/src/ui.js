@@ -418,7 +418,7 @@ export function createUI(h) {
           ${['low', 'medium', 'high'].map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-act="quality" data-arg="${q}" aria-pressed="${st.quality === q}">${q === 'medium' ? 'Med' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
         <div class="set-row">${icon('star')}<span class="lbl">Credits<small class="sub">Who made what, and the licences</small></span><button class="btn sm ghost" data-act="credits">View</button></div>
         <div class="set-row" style="border:0">${icon('reset')}<span class="lbl">Progress</span><button class="btn sm danger" data-act="reset">Reset</button></div>
-        <button class="version" data-act="ver" aria-label="Volt Dash version 6.0">Volt Dash 6.0 &middot; plays offline</button></div>`;
+        <button class="version" data-act="ver" aria-label="Volt Dash version 1.0.0">Volt Dash 1.0.0 &middot; plays offline</button></div>`;
     },
     /** Hidden tuning panel (5 taps on the version label): values save on this phone only. */
     feel(S, v) {
@@ -521,7 +521,8 @@ export function createUI(h) {
     if (!from || el.menu.hidden || !target.offsetParent) return;
     const a = from.getBoundingClientRect();
     const b = target.getBoundingClientRect();
-    let [x0, y0, x1, y1] = [a.left + a.width / 2, a.top + a.height / 2, b.left + (kind === 'gems' ? b.width * 0.75 : b.width * 0.25), b.top + b.height / 2];
+    const o = document.body.getBoundingClientRect(); // fixed layers are placed inside body (the play column)
+    let [x0, y0, x1, y1] = [a.left - o.left + a.width / 2, a.top - o.top + a.height / 2, b.left - o.left + (kind === 'gems' ? b.width * 0.75 : b.width * 0.25), b.top - o.top + b.height / 2];
     if (reverse) [x0, y0, x1, y1] = [x1, y1, x0, y0];
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     for (let i = 0; i < (still ? 1 : n); i++) {

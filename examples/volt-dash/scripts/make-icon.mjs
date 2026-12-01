@@ -41,7 +41,9 @@ const svg = (body, size) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="${size}" height="${size}"><defs>${defs}` +
   `<clipPath id="round"><rect width="512" height="512" rx="104"/></clipPath></defs>${body}</svg>`;
 
-const targets = [
+// `--store`: only the Google Play listing icon (512px, full-bleed square: Play applies its own mask).
+const storeIcon = { file: '../../store/icon-512.png', size: 512, body: `${background}${face}` };
+const targets = process.argv.includes('--store') ? [storeIcon] : [
   // Legacy launcher icon: rounded square, full art.
   ...[['mdpi', 48], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]].map(([dpi, size]) => ({
     file: `mipmap-${dpi}/ic_launcher.png`,

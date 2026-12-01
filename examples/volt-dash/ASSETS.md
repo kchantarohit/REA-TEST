@@ -1,4 +1,4 @@
-# Volt Dash assets and licences (v5.0)
+# Volt Dash assets and licences (1.0.0)
 
 Everything that ships inside `index.html` / the APK is listed here. The in-app copy is
 **Settings > Credits**, which shows the same entries and the full licence texts.
@@ -25,6 +25,7 @@ No other third-party art, audio, fonts or code ships. esbuild is a build tool on
 | Clank's crate, the best-distance sign | Canvas-painted at runtime in `src/textures.js` (v5). |
 | Set pieces, Clank's attacks, the Route Pass, weekly challenges | Original game design, authored as data in `src/setpieces.js`, `src/attacks.js` and `src/catalog.js`. |
 | App icon | `scripts/make-icon.mjs`: Rio's portrait rendered from his v4 model in the built game (debug hook), composited on the dusk-highway background. |
+| Google Play listing art (`store/`) | `scripts/store-assets.mjs` (1.0.0): the 512 px icon is `make-icon.mjs --store` (same art, full-bleed square); the feature graphic, phone and tablet screenshots are rendered from the game itself in headless Chromium, with the game's own wordmark. No stock art, no third-party assets. |
 
 ## Sources evaluated for v4 and not used
 
@@ -34,3 +35,17 @@ No other third-party art, audio, fonts or code ships. esbuild is a build tool on
 | KhronosGroup glTF sample models (e.g. CesiumMan) | CC-BY 4.0 | Realistic textured sample figure; cannot be dressed into six distinct toon couriers. |
 | kenney.nl, quaternius.com, poly.pizza, opengameart.org | various | Blocked from this build environment; not used. |
 | Mixamo, re-uploads of unknown provenance, ripped game assets | n/a | Excluded by the brief. |
+
+## Build tools (1.0.0 Play release; used to build, never shipped)
+
+| Tool | Version | Source | Verification |
+|---|---|---|---|
+| Android 16 framework classes (javac `-cp`) | `org.robolectric:android-all:16-robolectric-13921718-2` (`ro.build.version.sdk=36`) | Maven Central, https://repo1.maven.org/maven2/org/robolectric/android-all/16-robolectric-13921718-2/ (Robolectric's official build of the AOSP framework, Apache 2.0) | SHA-256 `ead18e465e8a4c2b93a59d7d7a68c1830f3cd8f1b6bcdfd96f45d658ba979ce3`, equal to Maven Central's `.sha256`; pinned in build.sh |
+| Android 14 framework resource table (aapt2 `-I`) | `org.robolectric:android-all:14-robolectric-10818077` (`sdk=34`) | Maven Central, same group | SHA-256 `6be2218c6a53fe3c57bc22ebdc723edcb7270a8a6f187545708aa5c0ed813977`, equal to Maven Central's `.sha256`; pinned in build.sh |
+| aapt2 | 2.19-debian | Ubuntu 24.04 package `aapt` 1:14~beta1-2build3 (AOSP 14 source) | apt archive signature |
+| dx (`dalvik-exchange`), zipalign, apksigner | Ubuntu 24.04 `android-sdk-build-tools` | apt | apt archive signature |
+| JDK (javac, jarsigner, keytool) | OpenJDK 21.0.13 | Ubuntu 24.04 | apt archive signature |
+
+Why two framework jars: the AOSP 14 aapt2 cannot parse the API 35+ `resources.arsc` encoding, so resources link against the API 34 table; the manifest uses no attribute newer than API 33 (`enableOnBackInvokedCallback`), and `targetSdkVersion 36` is a plain integer. Java compiles against the API 36 classes.
+
+Not available from this build machine (maven.google.com redirects to dl.google.com, which is blocked; GitHub release downloads of google/bundletool are blocked): Google's aapt2 jar, d8/r8, and bundletool. build.sh therefore assembles the bundle in the documented format (developer.android.com/guide/app-bundle/app-bundle-format) and checks it with `scripts/check-aab.mjs`, a port of bundletool's zip/file/mandatory-file validators. With `BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar` build.sh also runs `bundletool validate`.
