@@ -111,7 +111,7 @@ javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$JAR36" \
   -d "$BUILD/classes" android/src/com/kk/voltdash/MainActivity.java
 
 step "dx"
-dalvik-exchange --dex --min-sdk-version=21 --output="$BUILD/classes.dex" "$BUILD/classes"
+dalvik-exchange --dex --min-sdk-version=24 --output="$BUILD/classes.dex" "$BUILD/classes"
 
 step "aapt2 compile"
 aapt2 compile --dir android/res -o "$BUILD/res.zip"
@@ -130,7 +130,7 @@ sign_apk() {
   zipalign -c -p 4 "$2"
   # (no grep -q / head here: closing the pipe early trips pipefail via SIGPIPE)
   unzip -v "$2" resources.arsc | grep ' Stored ' >/dev/null || die "$2: resources.arsc must be stored uncompressed"
-  apksigner verify --min-sdk-version 21 "$2"
+  apksigner verify --min-sdk-version 24 "$2"
   aapt2 dump badging "$2" | sed -n '1,3p'
 }
 
