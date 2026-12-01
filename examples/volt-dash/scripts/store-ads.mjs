@@ -248,12 +248,12 @@ if (want('portraits')) {
       await h.until(() => window.__voltState().attack === 'warn');
       await h.wait(450);
     }],
-    ['t-ability', '?seed=53&debug=1&god=1&stage=4', { selected: 'esme' }, async (h) => {
+    ['t-ability', '?seed=53&debug=1&god=1&stage=2', { selected: 'esme' }, async (h) => {
       await h.dbg('charge');
       // the big landscape frame renders slowly under SwiftShader: give the traffic time to show up
       await h.until(() => window.__voltState().ahead.filter((o) => o.a > 10 && o.a < 90).length >= 2, null, 240_000);
       await h.dbg('ability');
-      await h.wait(900);
+      await h.wait(450);
     }],
     ['t-zip', '?seed=62&debug=1&god=1&stage=2', {}, async (h) => {
       await h.dbg('power', 'zip');
@@ -555,13 +555,13 @@ for (const lang of PARTS.has('phone') ? LANGS : []) {
 }
 
 // ---------- tablet slides (2560x1440, landscape) ----------
-const THEAD = { x: 110, y: 0, w: 1000, maxW: 960, maxH: 640, align: 'flex-start', r: -3 };
+const THEAD = { x: 110, y: 0, w: 1000, maxW: 880, maxH: 640, align: 'flex-start', r: -3 };
 const TAB_SLIDES = [
   ['run', (t) => sky(DISC(1200, 'left:1500px;top:-80px;')) + streaks([[-40, 1100, 360, C.cyan], [-60, 1180, 240, C.pink], [2300, 1250, 320, C.cyan]]) +
     `<div class="wm abs" style="left:110px;top:120px;width:380px">${wordmark}</div>` +
     head({ ...THEAD, y: 420, size: 200, lines: t.s1.lines, sub: t.s1.sub }) +
     land('t-attack', { x: 1010, y: 250, w: 1480, r: 3 }) +
-    pop('rio', { x: 110, y: 900, d: 360, r: -6 }) +
+    pop('rio', { x: 110, y: 960, d: 330, r: -6 }) +
     BOLT(130, 12, 'position:absolute;left:2380px;top:1080px;filter:drop-shadow(0 12px 14px rgba(6,1,14,.7))') +
     stk(t.s1.badge, { x: 560, y: 1200, r: -3, t: 'bolt', size: 60, icon: 'check' })],
   ['abilities', (t) => sky(DISC(1150, 'left:1350px;top:-120px;')) + streaks([[-40, 1180, 320, C.pink], [2300, 1240, 300, C.cyan]]) +
