@@ -104,7 +104,7 @@ New apps use Play App Signing automatically: Google creates and keeps the **app 
 
 Thai: **Manage translations > Add your own translation text > Thai (th)**, paste the Thai title, short and full description from listing.md. Graphics can stay the same.
 
-**Store settings**: App category `Game` > `Arcade`. Tags: Arcade, Runner, Casual, Single player, Offline (choose what Console offers). Contact details: email `CONTACT_EMAIL_HERE` (your real address; shown publicly). Website and phone optional.
+**Store settings**: App category `Game` > `Arcade`. Tags: Arcade, Runner, Casual, Single player, Offline (choose what Console offers). Contact details: email `kchantarohit@gmail.com` (your real address; shown publicly). Website and phone optional.
 
 ## 8. App content (Policy > App content)
 
@@ -113,7 +113,7 @@ Answer every item; production is blocked until all are done.
 ### Privacy policy
 
 `https://github.com/kchantarohit/REA-TEST/blob/ccr-b1769641-axhyyt/examples/volt-dash/PRIVACY.md`
-(after the branch is merged: `https://github.com/kchantarohit/REA-TEST/blob/main/examples/volt-dash/PRIVACY.md`. If you change it, keep the old URL working or update Console the same day.) First replace `CONTACT_EMAIL_HERE` in PRIVACY.md with your real email and push.
+(after the branch is merged: `https://github.com/kchantarohit/REA-TEST/blob/main/examples/volt-dash/PRIVACY.md`. If you change it, keep the old URL working or update Console the same day.) First replace `kchantarohit@gmail.com` in PRIVACY.md with your real email and push.
 
 ### App access
 

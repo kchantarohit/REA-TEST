@@ -8,7 +8,7 @@ Every claim below matches the shipped game: offline, single-player, no ads, no i
 - **Package:** com.kk.voltdash
 - **Category:** Games > Arcade (alternative: Games > Action)
 - **Tags (pick up to 5 in Console):** Arcade, Runner, Casual, Single player, Offline
-- **Contact email:** `CONTACT_EMAIL_HERE` (replace before submitting; Play shows it publicly)
+- **Contact email:** `kchantarohit@gmail.com` (Play shows it publicly)
 - **Website:** optional, leave empty or use the GitHub page
 - **Privacy policy URL:** https://github.com/kchantarohit/REA-TEST/blob/ccr-b1769641-axhyyt/examples/volt-dash/PRIVACY.md
   (after merging to main: https://github.com/kchantarohit/REA-TEST/blob/main/examples/volt-dash/PRIVACY.md)

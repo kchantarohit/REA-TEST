@@ -3,7 +3,7 @@
 **Effective date:** 1 December 2026
 **App:** Volt Dash (Android, package `com.kk.voltdash`)
 **Developer:** KK
-**Contact:** `CONTACT_EMAIL_HERE`
+**Contact:** `kchantarohit@gmail.com`
 
 *ภาษาไทยอยู่ด้านล่าง (Thai version below).*
 
@@ -44,7 +44,7 @@ If this policy changes, the new version will be published at the same address wi
 
 ### Contact
 
-Questions about this policy: `CONTACT_EMAIL_HERE`
+Questions about this policy: `kchantarohit@gmail.com`
 
 ---
 
@@ -55,7 +55,7 @@ Questions about this policy: `CONTACT_EMAIL_HERE`
 **วันที่มีผลบังคับใช้:** 1 ธันวาคม 2026 (พ.ศ. 2569)
 **แอป:** Volt Dash (Android แพ็กเกจ `com.kk.voltdash`)
 **ผู้พัฒนา:** KK
-**ติดต่อ:** `CONTACT_EMAIL_HERE`
+**ติดต่อ:** `kchantarohit@gmail.com`
 
 Volt Dash เป็นเกมแบบออฟไลน์สำหรับผู้เล่นคนเดียว นโยบายนี้อธิบายว่าเกิดอะไรขึ้นกับข้อมูลของคุณเมื่อคุณเล่นเกม สรุปสั้น ๆ คือ ไม่มีข้อมูลใดออกจากอุปกรณ์ของคุณ
 
@@ -92,4 +92,4 @@ Volt Dash ไม่เก็บข้อมูลส่วนบุคคลจ�
 
 ### ติดต่อ
 
-หากมีคำถามเกี่ยวกับนโยบายนี้ ติดต่อ `CONTACT_EMAIL_HERE`
+หากมีคำถามเกี่ยวกับนโยบายนี้ ติดต่อ `kchantarohit@gmail.com`
