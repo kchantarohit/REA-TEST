@@ -26,6 +26,7 @@ No other third-party art, audio, fonts or code ships. esbuild is a build tool on
 | Set pieces, Clank's attacks, the Route Pass, weekly challenges | Original game design, authored as data in `src/setpieces.js`, `src/attacks.js` and `src/catalog.js`. |
 | App icon | `scripts/make-icon.mjs`: Rio's portrait rendered from his v4 model in the built game (debug hook), composited on the dusk-highway background. |
 | Google Play listing art (`store/`) | `scripts/store-assets.mjs` (1.0.0): the 512 px icon is `make-icon.mjs --store` (same art, full-bleed square); the feature graphic, phone and tablet screenshots are rendered from the game itself in headless Chromium, with the game's own wordmark. No stock art, no third-party assets. |
+| Google Play ad screenshots (`store/ads/`) | `scripts/store-ads.mjs`: fresh renders of the test build (gameplay, menus, transparent courier portraits via the debug hooks) composed into ad layouts in headless Chromium with our wordmark, icons (`src/icons.js`) and the icon's sunset-disc motif, drawn in SVG/CSS. Type: Bricolage Grotesque; Thai text in **Kanit** (Cadson Demak, SIL OFL 1.1, from github.com/google/fonts `ofl/kanit`, kept in `art/fonts/kanit/` with `OFL.txt`). Kanit is store art only and does not ship in the app. No stock art, no third-party assets. |
 
 ## Sources evaluated for v4 and not used
 
